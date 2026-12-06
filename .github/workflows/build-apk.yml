@@ -29,10 +29,18 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare debug keystore & env
         run: |
-          chmod +x gradlew
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "Gradle wrapper not found in checkout; using Gradle 9.3.1 from setup-gradle."
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+          fi
           if [ -f debug.keystore.base64 ]; then
             base64 --decode debug.keystore.base64 > debug.keystore
           elif [ ! -f debug.keystore ]; then
@@ -46,10 +54,10 @@ jobs:
           fi
 
       - name: Run unit & Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: $GRADLE_CMD :app:testDebugUnitTest
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug
+        run: $GRADLE_CMD :app:assembleDebug
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -68,7 +76,7 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            ./gradlew :app:assembleRelease
+            $GRADLE_CMD :app:assembleRelease
             rm -f "$KEYSTORE_PATH"
             echo "built=true" >> "$GITHUB_OUTPUT"
           else
