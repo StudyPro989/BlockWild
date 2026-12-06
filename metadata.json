@@ -1,0 +1,6 @@
+{
+  "name": "BlockWild",
+  "description": "Original 3D voxel sandbox survival adventure for Android powered by OpenGL ES 3.0 and Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

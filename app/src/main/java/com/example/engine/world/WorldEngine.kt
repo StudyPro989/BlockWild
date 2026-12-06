@@ -1,0 +1,862 @@
+package com.example.engine.world
+
+import com.example.data.local.ChunkDeltaStorage
+import com.example.data.local.WorldEntity
+import com.example.data.settings.GameSettings
+import com.example.data.settings.GraphicsPreset
+import com.example.engine.block.BlockType
+import com.example.engine.block.ItemType
+import com.example.engine.block.ToolPreference
+import com.example.engine.crafting.BlockPosKey
+import com.example.engine.crafting.ContainerManager
+import com.example.engine.crafting.CraftingRecipe
+import com.example.engine.crafting.RecipeDatabase
+import com.example.engine.creature.CreatureDisposition
+import com.example.engine.creature.CreatureEntity
+import com.example.engine.creature.CreatureManager
+import com.example.engine.creature.CreatureSpecies
+import com.example.engine.creature.NpcProfession
+import com.example.engine.creature.TraderOffer
+import com.example.engine.player.Difficulty
+import com.example.engine.player.GameMode
+import com.example.engine.player.InputSnapshot
+import com.example.engine.player.ItemStack
+import com.example.engine.player.PlayerController
+import com.example.engine.player.PlayerInventory
+import com.example.engine.player.RaycastHit
+import com.example.engine.player.VoxelRaycast
+import com.example.engine.render.RenderSnapshot
+import com.example.engine.render.VoxelRenderer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.random.Random
+
+sealed interface ActiveStation {
+    data object HandCraft : ActiveStation
+    data object Workbench : ActiveStation
+    data class Furnace(val pos: BlockPosKey) : ActiveStation
+    data class Chest(val pos: BlockPosKey) : ActiveStation
+    data class NpcTalk(
+        val creatureId: Int,
+        val species: CreatureSpecies,
+        val profession: NpcProfession
+    ) : ActiveStation
+}
+
+data class HudState(
+    val worldName: String = "",
+    val gameMode: GameMode = GameMode.SURVIVAL,
+    val difficulty: Difficulty = Difficulty.STANDARD,
+    val health: Int = 20,
+    val hunger: Int = 20,
+    val isDead: Boolean = false,
+    val playerHurtFlash: Boolean = false,
+    val selectedHotbarSlot: Int = 0,
+    val inventorySlots: List<ItemStack?> = List(PlayerInventory.TOTAL_SLOTS) { null },
+    val playerX: Int = 0,
+    val playerY: Int = 60,
+    val playerZ: Int = 0,
+    val biomeLabel: String = "Open Plains",
+    val targetLabel: String? = null,
+    val targetHint: String? = null,
+    val primaryActionLabel: String = "PLACE",
+    val breakProgress: Float = 0f,
+    val isFlying: Boolean = false,
+    val isThirdPerson: Boolean = false,
+    val isInWater: Boolean = false,
+    val timePhaseLabel: String = "Morning",
+    val fps: Int = 60,
+    val loadedChunkCount: Int = 0,
+    val isLoadingInitialChunks: Boolean = true,
+    val activeStation: ActiveStation? = null,
+    val stationTickVersion: Int = 0
+)
+
+class WorldEngine(
+    val worldEntity: WorldEntity,
+    private val chunkStorage: ChunkDeltaStorage,
+    initialSettings: GameSettings
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val generator = WorldGenerator(worldEntity.seed)
+    private val chunks = ConcurrentHashMap<ChunkCoord, ChunkData>()
+    private val dropRng = Random(worldEntity.seed xor 0x99A1B2C3L)
+
+    val containers = ContainerManager()
+    val creatureManager = CreatureManager(worldEntity.seed)
+
+    var gameMode: GameMode = GameMode.entries.firstOrNull { it.name == worldEntity.gameMode } ?: GameMode.SURVIVAL
+        private set
+    val difficulty: Difficulty = Difficulty.entries.firstOrNull { it.name == worldEntity.difficulty } ?: Difficulty.STANDARD
+
+    val player = PlayerController(
+        x = worldEntity.playerX,
+        y = worldEntity.playerY,
+        z = worldEntity.playerZ,
+        yawRad = worldEntity.yawRad,
+        pitchRad = worldEntity.pitchRad,
+        health = worldEntity.health,
+        hunger = worldEntity.hunger
+    )
+    val inventory = PlayerInventory.fromJson(worldEntity.inventoryJson, gameMode)
+
+    @Volatile
+    var settings: GameSettings = initialSettings
+
+    @Volatile
+    var isPaused: Boolean = false
+
+    @Volatile
+    var isDead: Boolean = false
+        private set
+
+    @Volatile
+    private var selectedSlot: Int = worldEntity.selectedSlot.coerceIn(0, PlayerInventory.HOTBAR_SIZE - 1)
+
+    @Volatile
+    private var timeOfDay: Float = worldEntity.timeOfDay
+
+    @Volatile
+    private var measuredFps: Int = 60
+
+    @Volatile
+    private var inputSnapshot = InputSnapshot()
+
+    @Volatile
+    private var activeStation: ActiveStation? = null
+
+    private var stationTickVersion = 0
+
+    private val lookLock = Any()
+    private var pendingLookYaw = 0f
+    private var pendingLookPitch = 0f
+    private var pendingUseOrPlace = false
+
+    private var currentTarget: RaycastHit? = null
+    private var targetCreature: CreatureEntity? = null
+    private var targetCreatureName: String? = null
+    private var targetHint: String? = null
+    private var breakingCoord: Triple<Int, Int, Int>? = null
+    private var breakElapsed = 0f
+    private var attackCooldown = 0f
+    private var playerHurtTimer = 0f
+
+    private var hudSyncTimer = 0f
+    private var workerJob: Job? = null
+
+    private val _hudState = MutableStateFlow(
+        HudState(
+            worldName = worldEntity.name,
+            gameMode = gameMode,
+            difficulty = difficulty,
+            health = player.health,
+            hunger = player.hunger,
+            selectedHotbarSlot = selectedSlot,
+            inventorySlots = inventory.snapshot()
+        )
+    )
+    val hudState: StateFlow<HudState> = _hudState.asStateFlow()
+
+    val renderer = VoxelRenderer(
+        onTickFrame = ::tickFrame,
+        onFpsMeasured = { fps -> measuredFps = fps }
+    )
+
+    init {
+        chunkStorage.loadContainers(worldEntity.worldId, containers)
+    }
+
+    fun start() {
+        if (workerJob != null) return
+        val spawnCx = ChunkData.worldToChunk(floor(player.x).toInt())
+        val spawnCz = ChunkData.worldToChunk(floor(player.z).toInt())
+        ensureChunkGeneratedSync(ChunkCoord(spawnCx, spawnCz))
+        if (getBlockAt(floor(player.x).toInt(), floor(player.y).toInt(), floor(player.z).toInt()).isSolid) {
+            player.y = generator.findSafeSpawnY(floor(player.x).toInt(), floor(player.z).toInt()).toFloat()
+        }
+
+        workerJob = scope.launch {
+            while (isActive) {
+                stepChunkStreaming()
+                delay(28L)
+            }
+        }
+    }
+
+    fun stop() {
+        workerJob?.cancel()
+        workerJob = null
+        saveDirtyChunksSync()
+        renderer.clearAllChunkMeshes()
+        scope.cancel()
+    }
+
+    fun updateInput(snapshot: InputSnapshot) {
+        inputSnapshot = snapshot
+    }
+
+    fun addLookDelta(rawDx: Float, rawDy: Float) {
+        val sens = settings.lookSensitivity * 0.0042f
+        val ySign = if (settings.invertY) -1f else 1f
+        synchronized(lookLock) {
+            pendingLookYaw += rawDx * sens
+            pendingLookPitch += rawDy * sens * ySign
+        }
+    }
+
+    fun requestPlaceBlock() {
+        pendingUseOrPlace = true
+    }
+
+    fun openHandCrafting() {
+        activeStation = ActiveStation.HandCraft
+        emitHudState()
+    }
+
+    fun closeStation() {
+        activeStation = null
+        emitHudState()
+    }
+
+    fun craftRecipe(recipe: CraftingRecipe): Boolean {
+        val ok = RecipeDatabase.craft(recipe, inventory)
+        if (ok) emitHudState()
+        return ok
+    }
+
+    fun executeTrade(offer: TraderOffer): Boolean {
+        if (inventory.countItem(offer.costItemId) < offer.costCount) return false
+        if (!inventory.removeItem(offer.costItemId, offer.costCount)) return false
+        inventory.addItem(offer.rewardItemId, offer.rewardCount)
+        stationTickVersion++
+        emitHudState()
+        return true
+    }
+
+    fun depositToChest(chestPos: BlockPosKey, playerSlot: Int) {
+        val chest = containers.getOrCreateChest(chestPos)
+        val stack = inventory.getSlot(playerSlot) ?: return
+        var remaining = stack.count
+        if (stack.maxStack > 1) {
+            for (i in chest.slots.indices) {
+                val c = chest.slots[i]
+                if (c != null && c.itemId == stack.itemId && c.count < c.maxStack) {
+                    val add = minOf(remaining, c.maxStack - c.count)
+                    chest.slots[i] = c.copy(count = c.count + add)
+                    remaining -= add
+                    if (remaining == 0) break
+                }
+            }
+        }
+        if (remaining > 0) {
+            for (i in chest.slots.indices) {
+                if (chest.slots[i] == null) {
+                    chest.slots[i] = stack.copy(count = remaining)
+                    remaining = 0
+                    break
+                }
+            }
+        }
+        inventory.setSlot(playerSlot, if (remaining > 0) stack.copy(count = remaining) else null)
+        stationTickVersion++
+        emitHudState()
+    }
+
+    fun withdrawFromChest(chestPos: BlockPosKey, chestSlot: Int) {
+        val chest = containers.getOrCreateChest(chestPos)
+        val stack = chest.slots.getOrNull(chestSlot) ?: return
+        if (inventory.addItem(stack.itemId, stack.count, stack.durability)) {
+            chest.slots[chestSlot] = null
+            stationTickVersion++
+            emitHudState()
+        }
+    }
+
+    fun insertFurnaceInput(furnacePos: BlockPosKey, playerSlot: Int) {
+        val f = containers.getOrCreateFurnace(furnacePos)
+        val stack = inventory.getSlot(playerSlot) ?: return
+        if (RecipeDatabase.findSmeltingRecipe(stack.itemId) == null) return
+        val existing = f.input
+        if (existing == null) {
+            f.input = stack
+            inventory.setSlot(playerSlot, null)
+        } else if (existing.itemId == stack.itemId && existing.count < 64) {
+            val add = minOf(stack.count, 64 - existing.count)
+            f.input = existing.copy(count = existing.count + add)
+            val rem = stack.count - add
+            inventory.setSlot(playerSlot, if (rem > 0) stack.copy(count = rem) else null)
+        }
+        stationTickVersion++
+        emitHudState()
+    }
+
+    fun insertFurnaceFuel(furnacePos: BlockPosKey, playerSlot: Int) {
+        val f = containers.getOrCreateFurnace(furnacePos)
+        val stack = inventory.getSlot(playerSlot) ?: return
+        if (ItemType.fuelDurationFor(stack.itemId) <= 0f) return
+        val existing = f.fuel
+        if (existing == null) {
+            f.fuel = stack
+            inventory.setSlot(playerSlot, null)
+        } else if (existing.itemId == stack.itemId && existing.count < 64) {
+            val add = minOf(stack.count, 64 - existing.count)
+            f.fuel = existing.copy(count = existing.count + add)
+            val rem = stack.count - add
+            inventory.setSlot(playerSlot, if (rem > 0) stack.copy(count = rem) else null)
+        }
+        stationTickVersion++
+        emitHudState()
+    }
+
+    fun collectFurnaceOutput(furnacePos: BlockPosKey) {
+        val f = containers.getOrCreateFurnace(furnacePos)
+        val out = f.output ?: return
+        if (inventory.addItem(out.itemId, out.count, out.durability)) {
+            f.output = null
+            stationTickVersion++
+            emitHudState()
+        }
+    }
+
+    fun selectHotbarSlot(slot: Int) {
+        selectedSlot = slot.coerceIn(0, PlayerInventory.HOTBAR_SIZE - 1)
+        emitHudState()
+    }
+
+    fun toggleCameraMode() {
+        player.isThirdPerson = !player.isThirdPerson
+        emitHudState()
+    }
+
+    fun toggleFlight() {
+        if (gameMode == GameMode.CREATIVE) {
+            player.isFlying = !player.isFlying
+            if (player.isFlying) player.vy = 0f
+            emitHudState()
+        }
+    }
+
+    fun toggleGameMode() {
+        gameMode = if (gameMode == GameMode.SURVIVAL) GameMode.CREATIVE else GameMode.SURVIVAL
+        if (gameMode == GameMode.SURVIVAL) {
+            player.isFlying = false
+        } else {
+            player.health = 20
+            player.hunger = 20
+            isDead = false
+        }
+        emitHudState()
+    }
+
+    fun swapInventorySlots(a: Int, b: Int) {
+        inventory.swapSlots(a, b)
+        emitHudState()
+    }
+
+    fun assignCreativeBlockToSlot(block: BlockType, slot: Int) {
+        if (gameMode != GameMode.CREATIVE) return
+        inventory.setSlot(slot, ItemStack(block.id.toInt(), 64))
+        emitHudState()
+    }
+
+    fun assignCreativeItemToSlot(item: ItemType, slot: Int) {
+        if (gameMode != GameMode.CREATIVE) return
+        inventory.setSlot(slot, ItemStack(item.id, item.maxStack, item.maxDurability))
+        emitHudState()
+    }
+
+    fun respawnPlayer() {
+        val sx = 8
+        val sz = 8
+        val sy = generator.findSafeSpawnY(sx, sz).toFloat()
+        player.x = sx + 0.5f
+        player.y = sy
+        player.z = sz + 0.5f
+        player.vx = 0f
+        player.vy = 0f
+        player.vz = 0f
+        player.health = 20
+        player.hunger = 20
+        isDead = false
+        emitHudState()
+    }
+
+    fun saveDirtyChunksSync(): WorldEntity {
+        for ((coord, chunk) in chunks) {
+            if (chunk.hasUnsavedChanges && chunk.hasDeltas()) {
+                chunkStorage.saveChunkDeltas(worldEntity.worldId, coord, chunk.snapshotDeltas())
+                chunk.hasUnsavedChanges = false
+            }
+        }
+        chunkStorage.saveContainers(worldEntity.worldId, containers)
+        return worldEntity.copy(
+            gameMode = gameMode.name,
+            difficulty = difficulty.name,
+            playerX = player.x,
+            playerY = player.y,
+            playerZ = player.z,
+            yawRad = player.yawRad,
+            pitchRad = player.pitchRad,
+            timeOfDay = timeOfDay,
+            health = player.health,
+            hunger = player.hunger,
+            selectedSlot = selectedSlot,
+            inventoryJson = inventory.toJson()
+        )
+    }
+
+    fun getBlockAt(wx: Int, wy: Int, wz: Int): BlockType {
+        if (wy < 0) return BlockType.BEDROCK
+        if (wy >= ChunkData.CHUNK_HEIGHT) return BlockType.AIR
+        val coord = ChunkCoord(ChunkData.worldToChunk(wx), ChunkData.worldToChunk(wz))
+        val chunk = chunks[coord] ?: return BlockType.AIR
+        if (!chunk.isGenerated) return BlockType.AIR
+        val lx = ChunkData.worldToLocal(wx)
+        val lz = ChunkData.worldToLocal(wz)
+        return BlockType.fromId(chunk.getBlock(lx, wy, lz))
+    }
+
+    fun setBlockAt(wx: Int, wy: Int, wz: Int, block: BlockType) {
+        if (wy !in 1 until ChunkData.CHUNK_HEIGHT) return
+        val cx = ChunkData.worldToChunk(wx)
+        val cz = ChunkData.worldToChunk(wz)
+        val coord = ChunkCoord(cx, cz)
+        val chunk = chunks[coord] ?: return
+        val lx = ChunkData.worldToLocal(wx)
+        val lz = ChunkData.worldToLocal(wz)
+        chunk.setModifiedBlock(lx, wy, lz, block.id)
+
+        if (lx == 0) chunks[ChunkCoord(cx - 1, cz)]?.isMeshDirty = true
+        if (lx == ChunkData.CHUNK_SIZE - 1) chunks[ChunkCoord(cx + 1, cz)]?.isMeshDirty = true
+        if (lz == 0) chunks[ChunkCoord(cx, cz - 1)]?.isMeshDirty = true
+        if (lz == ChunkData.CHUNK_SIZE - 1) chunks[ChunkCoord(cx, cz + 1)]?.isMeshDirty = true
+    }
+
+    private fun tickFrame(dt: Float): RenderSnapshot {
+        val currentSettings = settings
+        if (!isPaused && !isDead) {
+            val dYaw: Float
+            val dPitch: Float
+            synchronized(lookLock) {
+                dYaw = pendingLookYaw
+                dPitch = pendingLookPitch
+                pendingLookYaw = 0f
+                pendingLookPitch = 0f
+            }
+            if (dYaw != 0f || dPitch != 0f) {
+                player.addLookDelta(dYaw, dPitch)
+            }
+
+            timeOfDay = (timeOfDay + dt / 720f) % 1f
+            if (attackCooldown > 0f) attackCooldown = (attackCooldown - dt).coerceAtLeast(0f)
+            if (playerHurtTimer > 0f) playerHurtTimer = (playerHurtTimer - dt).coerceAtLeast(0f)
+
+            // Tick furnaces & wildlife / NPCs / hostiles
+            if (containers.tickAllFurnaces(dt)) {
+                stationTickVersion++
+            }
+            val maxCreatures = when (currentSettings.graphicsPreset) {
+                GraphicsPreset.LOW -> 8
+                GraphicsPreset.MEDIUM -> 14
+                GraphicsPreset.HIGH -> 18
+            }
+            val isNightTime = timeOfDay < 0.21f || timeOfDay > 0.83f
+            creatureManager.update(
+                dt = dt,
+                playerX = player.x,
+                playerY = player.y,
+                playerZ = player.z,
+                isNight = isNightTime,
+                difficulty = difficulty,
+                isSurvival = gameMode == GameMode.SURVIVAL,
+                maxCreatures = maxCreatures,
+                biomeAt = { wx, wz -> generator.sampleBiome(wx, wz, generator.sampleHeight(wx, wz)) },
+                nearestVillage = { wx, wz -> StructureGenerator.findNearestVillage(wx, wz, generator) },
+                getBlock = ::getBlockAt,
+                onPlayerAttacked = { dmg, kx, kz, _ ->
+                    if (gameMode == GameMode.SURVIVAL && !isDead) {
+                        player.health = (player.health - dmg).coerceAtLeast(0)
+                        player.vx = kx * 5.2f
+                        player.vz = kz * 5.2f
+                        player.vy = 3.8f
+                        playerHurtTimer = 0.28f
+                        if (player.health <= 0) {
+                            isDead = true
+                        }
+                        emitHudState()
+                    }
+                }
+            )
+
+            val input = inputSnapshot
+            player.stepPhysics(
+                dt = dt,
+                input = input,
+                mode = gameMode,
+                difficulty = difficulty,
+                getBlock = ::getBlockAt,
+                onRespawn = {
+                    if (gameMode == GameMode.SURVIVAL) {
+                        isDead = true
+                        emitHudState()
+                    } else {
+                        respawnPlayer()
+                    }
+                }
+            )
+
+            val eyeY = player.eyeY(input.sneakHeld)
+            val (lx, ly, lz) = player.lookDirection()
+
+            // Check creature target before block target
+            val hitCreature = creatureManager.raycastCreature(player.x, eyeY, player.z, lx, ly, lz, 4.4f)
+            targetCreature = hitCreature
+            targetCreatureName = hitCreature?.species?.displayName
+
+            val hit = VoxelRaycast.cast(
+                originX = player.x,
+                originY = eyeY,
+                originZ = player.z,
+                dirX = lx,
+                dirY = ly,
+                dirZ = lz,
+                maxDistance = 5.5f,
+                getBlock = ::getBlockAt
+            )
+            currentTarget = hit
+
+            val heldStack = inventory.getSlot(selectedSlot)
+            val heldItem = heldStack?.itemType
+            val heldPickTier = if (heldItem?.toolPreference == ToolPreference.PICKAXE) heldItem.toolTier else 0
+
+            targetHint = if (hitCreature != null) {
+                when (hitCreature.species.disposition) {
+                    CreatureDisposition.NPC -> if (hitCreature.species == CreatureSpecies.TRADER) "Tap TRADE to barter" else "Tap TALK to speak"
+                    CreatureDisposition.HOSTILE -> "Tap/Hold BREAK to defend"
+                    CreatureDisposition.FRIENDLY -> "Tap/Hold BREAK to hunt"
+                }
+            } else if (hit != null && hit.blockType.isInteractiveStation) {
+                "Tap OPEN to use ${hit.blockType.displayName}"
+            } else if (hit != null && gameMode == GameMode.SURVIVAL && hit.blockType.minPickaxeTier > heldPickTier) {
+                if (hit.blockType.minPickaxeTier >= 2) "Needs Stone or Copper Pick" else "Needs Timber Pickaxe"
+            } else null
+
+            // Attacking creature OR breaking block
+            if (input.isBreaking) {
+                if (hitCreature != null) {
+                    breakingCoord = null
+                    breakElapsed = 0f
+                    if (attackCooldown <= 0f) {
+                        attackCooldown = 0.42f
+                        val dmg = heldItem?.attackDamage ?: 2
+                        val drops = creatureManager.damageCreature(hitCreature, dmg, player.x, player.z)
+                        for (drop in drops) {
+                            inventory.addItem(drop.itemId, drop.count)
+                        }
+                        if (gameMode == GameMode.SURVIVAL && heldItem != null && heldItem.maxDurability > 0) {
+                            inventory.damageToolInSlot(selectedSlot)
+                        }
+                        emitHudState()
+                    }
+                } else if (hit != null && hit.blockType.isBreakable) {
+                    val targetCoord = Triple(hit.blockX, hit.blockY, hit.blockZ)
+                    if (breakingCoord != targetCoord) {
+                        breakingCoord = targetCoord
+                        breakElapsed = 0f
+                    }
+
+                    val speedMult = if (heldItem != null && heldItem.toolPreference == hit.blockType.preferredTool) {
+                        heldItem.mineSpeedMultiplier
+                    } else 1f
+                    val tierPenalty = if (gameMode == GameMode.SURVIVAL && hit.blockType.minPickaxeTier > heldPickTier) 2.5f else 1f
+                    val breakDuration = if (gameMode == GameMode.CREATIVE) {
+                        0.14f
+                    } else {
+                        (hit.blockType.hardness / speedMult) * tierPenalty
+                    }
+
+                    breakElapsed += dt
+                    if (breakElapsed >= breakDuration) {
+                        val brokenType = hit.blockType
+                        val canHarvest = gameMode == GameMode.CREATIVE || brokenType.minPickaxeTier <= heldPickTier
+
+                        // Drop container contents if breaking a Furnace or Chest
+                        if (brokenType == BlockType.FURNACE || brokenType == BlockType.STORAGE_CHEST) {
+                            val droppedItems = containers.removeContainerAt(
+                                BlockPosKey(hit.blockX, hit.blockY, hit.blockZ)
+                            )
+                            for (st in droppedItems) {
+                                inventory.addItem(st.itemId, st.count, st.durability)
+                            }
+                        }
+
+                        setBlockAt(hit.blockX, hit.blockY, hit.blockZ, BlockType.AIR)
+
+                        if (gameMode == GameMode.SURVIVAL && canHarvest && brokenType.dropItemId > 0) {
+                            val count = if (brokenType == BlockType.BERRY_BUSH) dropRng.nextInt(1, 3) else 1
+                            inventory.addItem(brokenType.dropItemId, count)
+                            if (brokenType == BlockType.OAK_LEAVES && dropRng.nextInt(8) == 0) {
+                                inventory.addItem(ItemType.APPLE.id, 1)
+                            }
+                        }
+
+                        if (gameMode == GameMode.SURVIVAL && heldItem != null && heldItem.maxDurability > 0) {
+                            inventory.damageToolInSlot(selectedSlot)
+                        }
+
+                        breakingCoord = null
+                        breakElapsed = 0f
+                        emitHudState()
+                    }
+                }
+            } else {
+                breakingCoord = null
+                breakElapsed = 0f
+            }
+
+            // Primary Use / Talk to NPC / Open Station / Eat Food / Place Block
+            if (pendingUseOrPlace) {
+                pendingUseOrPlace = false
+                if (hitCreature != null && hitCreature.species.disposition == CreatureDisposition.NPC) {
+                    activeStation = ActiveStation.NpcTalk(
+                        creatureId = hitCreature.id,
+                        species = hitCreature.species,
+                        profession = hitCreature.profession
+                    )
+                    emitHudState()
+                } else if (hit != null && hit.blockType.isInteractiveStation && !input.sneakHeld) {
+                    val pos = BlockPosKey(hit.blockX, hit.blockY, hit.blockZ)
+                    activeStation = when (hit.blockType) {
+                        BlockType.CRAFTING_WORKBENCH -> ActiveStation.Workbench
+                        BlockType.FURNACE -> {
+                            containers.getOrCreateFurnace(pos)
+                            ActiveStation.Furnace(pos)
+                        }
+                        BlockType.STORAGE_CHEST -> {
+                            containers.getOrCreateChest(pos)
+                            ActiveStation.Chest(pos)
+                        }
+                        else -> null
+                    }
+                    emitHudState()
+                } else if (heldStack != null && heldStack.isFood && gameMode == GameMode.SURVIVAL && (player.hunger < 20 || player.health < 20)) {
+                    val eaten = inventory.consumeFoodFromSlot(selectedSlot)
+                    if (eaten != null) {
+                        player.hunger = (player.hunger + eaten.hungerRestore).coerceAtMost(20)
+                        player.health = (player.health + eaten.healthRestore).coerceAtMost(20)
+                        emitHudState()
+                    }
+                } else if (hit != null) {
+                    val px = hit.blockX + hit.normalX
+                    val py = hit.blockY + hit.normalY
+                    val pz = hit.blockZ + hit.normalZ
+                    if (py in 1 until ChunkData.CHUNK_HEIGHT && !player.intersectsBlock(px, py, pz)) {
+                        val existing = getBlockAt(px, py, pz)
+                        if (existing == BlockType.AIR || existing.isLiquid) {
+                            val placedBlock = inventory.consumeFromSlot(selectedSlot, gameMode == GameMode.CREATIVE)
+                            if (placedBlock != null) {
+                                setBlockAt(px, py, pz, placedBlock)
+                                if (placedBlock == BlockType.FURNACE) {
+                                    containers.getOrCreateFurnace(BlockPosKey(px, py, pz))
+                                } else if (placedBlock == BlockType.STORAGE_CHEST) {
+                                    containers.getOrCreateChest(BlockPosKey(px, py, pz))
+                                }
+                                emitHudState()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val input = inputSnapshot
+        val (camX, camY, camZ) = player.computeCameraPosition(input.sneakHeld, ::getBlockAt)
+        val hit = currentTarget
+        val breakProg = if (hit != null && breakingCoord != null) {
+            val heldItem = inventory.getSlot(selectedSlot)?.itemType
+            val heldPickTier = if (heldItem?.toolPreference == ToolPreference.PICKAXE) heldItem.toolTier else 0
+            val speedMult = if (heldItem != null && heldItem.toolPreference == hit.blockType.preferredTool) {
+                heldItem.mineSpeedMultiplier
+            } else 1f
+            val tierPenalty = if (gameMode == GameMode.SURVIVAL && hit.blockType.minPickaxeTier > heldPickTier) 2.5f else 1f
+            val dur = if (gameMode == GameMode.CREATIVE) 0.14f else ((hit.blockType.hardness / speedMult) * tierPenalty).coerceAtLeast(0.1f)
+            (breakElapsed / dur).coerceIn(0f, 1f)
+        } else 0f
+
+        hudSyncTimer += dt
+        if (hudSyncTimer >= 0.12f) {
+            hudSyncTimer = 0f
+            emitHudState(breakProg)
+        }
+
+        return RenderSnapshot(
+            cameraX = camX,
+            cameraY = camY,
+            cameraZ = camZ,
+            yawRad = player.yawRad,
+            pitchRad = player.pitchRad,
+            fovDegrees = currentSettings.fovDegrees,
+            timeOfDay = timeOfDay,
+            renderDistanceChunks = currentSettings.renderDistanceChunks,
+            targetFps = currentSettings.targetFps,
+            isThirdPerson = player.isThirdPerson,
+            playerX = player.x,
+            playerY = player.y,
+            playerZ = player.z,
+            playerYawRad = player.yawRad,
+            walkPhase = player.walkPhase,
+            hasTargetBlock = hit != null && targetCreatureName == null,
+            targetX = hit?.blockX ?: 0,
+            targetY = hit?.blockY ?: 0,
+            targetZ = hit?.blockZ ?: 0,
+            breakProgress = breakProg,
+            creatures = creatureManager.snapshotForRender()
+        )
+    }
+
+    private fun emitHudState(breakProgressOverride: Float = 0f) {
+        val timeLabel = when {
+            timeOfDay < 0.2f || timeOfDay > 0.84f -> "Night"
+            timeOfDay < 0.32f -> "Dawn"
+            timeOfDay < 0.68f -> "Day"
+            else -> "Dusk"
+        }
+        val hit = currentTarget
+        val heldStack = inventory.getSlot(selectedSlot)
+        val cTarget = targetCreature
+        val primaryLabel = when {
+            cTarget?.species == CreatureSpecies.TRADER -> "TRADE"
+            cTarget?.species == CreatureSpecies.VILLAGER -> "TALK"
+            hit != null && hit.blockType.isInteractiveStation -> "OPEN"
+            heldStack?.isFood == true && gameMode == GameMode.SURVIVAL -> "EAT"
+            else -> "PLACE"
+        }
+
+        val pxInt = floor(player.x).toInt()
+        val pzInt = floor(player.z).toInt()
+
+        _hudState.value = HudState(
+            worldName = worldEntity.name,
+            gameMode = gameMode,
+            difficulty = difficulty,
+            health = player.health,
+            hunger = player.hunger,
+            isDead = isDead,
+            playerHurtFlash = playerHurtTimer > 0f,
+            selectedHotbarSlot = selectedSlot,
+            inventorySlots = inventory.snapshot(),
+            playerX = pxInt,
+            playerY = floor(player.y).toInt(),
+            playerZ = pzInt,
+            biomeLabel = generator.biomeLabelAt(pxInt, pzInt),
+            targetLabel = targetCreatureName ?: hit?.blockType?.displayName,
+            targetHint = targetHint,
+            primaryActionLabel = primaryLabel,
+            breakProgress = breakProgressOverride,
+            isFlying = player.isFlying,
+            isThirdPerson = player.isThirdPerson,
+            isInWater = player.isInWater,
+            timePhaseLabel = timeLabel,
+            fps = measuredFps,
+            loadedChunkCount = chunks.size,
+            isLoadingInitialChunks = chunks.size < 9,
+            activeStation = activeStation,
+            stationTickVersion = stationTickVersion
+        )
+    }
+
+    private fun ensureChunkGeneratedSync(coord: ChunkCoord): ChunkData {
+        return chunks.computeIfAbsent(coord) {
+            ChunkData(coord).also { c ->
+                val (lootChests, _) = generator.generateChunk(c)
+                val deltas = chunkStorage.loadChunkDeltas(worldEntity.worldId, coord)
+                c.applyLoadedDeltas(deltas)
+                for (loot in lootChests) {
+                    val lx = ChunkData.worldToLocal(loot.pos.x)
+                    val lz = ChunkData.worldToLocal(loot.pos.z)
+                    if (c.getBlock(lx, loot.pos.y, lz) == BlockType.STORAGE_CHEST.id &&
+                        !containers.chests.containsKey(loot.pos)
+                    ) {
+                        val chest = containers.getOrCreateChest(loot.pos)
+                        loot.items.forEachIndexed { idx, stack ->
+                            if (idx < chest.slots.size) chest.slots[idx] = stack
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stepChunkStreaming() {
+        val currentSettings = settings
+        val pCx = ChunkData.worldToChunk(floor(player.x).toInt())
+        val pCz = ChunkData.worldToChunk(floor(player.z).toInt())
+        val genRadius = currentSettings.renderDistanceChunks + 1
+        val unloadRadius = currentSettings.renderDistanceChunks + 3
+
+        val toRemove = ArrayList<ChunkCoord>()
+        for ((coord, chunk) in chunks) {
+            if (abs(coord.cx - pCx) > unloadRadius || abs(coord.cz - pCz) > unloadRadius) {
+                if (chunk.hasUnsavedChanges && chunk.hasDeltas()) {
+                    chunkStorage.saveChunkDeltas(worldEntity.worldId, coord, chunk.snapshotDeltas())
+                    chunk.hasUnsavedChanges = false
+                }
+                toRemove.add(coord)
+            }
+        }
+        for (coord in toRemove) {
+            chunks.remove(coord)
+            renderer.enqueueChunkUnload(coord)
+        }
+
+        val missing = ArrayList<ChunkCoord>()
+        for (dz in -genRadius..genRadius) {
+            for (dx in -genRadius..genRadius) {
+                val coord = ChunkCoord(pCx + dx, pCz + dz)
+                if (!chunks.containsKey(coord)) {
+                    missing.add(coord)
+                }
+            }
+        }
+        missing.sortBy { (it.cx - pCx) * (it.cx - pCx) + (it.cz - pCz) * (it.cz - pCz) }
+        for (coord in missing.take(3)) {
+            ensureChunkGeneratedSync(coord)
+        }
+
+        val dirty = chunks.values
+            .filter {
+                it.isGenerated &&
+                    it.isMeshDirty &&
+                    abs(it.coord.cx - pCx) <= currentSettings.renderDistanceChunks &&
+                    abs(it.coord.cz - pCz) <= currentSettings.renderDistanceChunks
+            }
+            .sortedBy { (it.coord.cx - pCx) * (it.coord.cx - pCx) + (it.coord.cz - pCz) * (it.coord.cz - pCz) }
+
+        val enableAo = currentSettings.graphicsPreset.enableAmbientOcclusion
+        for (chunk in dirty.take(3)) {
+            val c = chunk.coord
+            val mesh = ChunkMesher.buildMesh(
+                chunk = chunk,
+                northNeighbor = chunks[ChunkCoord(c.cx, c.cz - 1)],
+                southNeighbor = chunks[ChunkCoord(c.cx, c.cz + 1)],
+                eastNeighbor = chunks[ChunkCoord(c.cx + 1, c.cz)],
+                westNeighbor = chunks[ChunkCoord(c.cx - 1, c.cz)],
+                enableAmbientOcclusion = enableAo
+            )
+            chunk.isMeshDirty = false
+            renderer.enqueueMeshUpload(c, mesh)
+        }
+    }
+}

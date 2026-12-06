@@ -1,0 +1,850 @@
+MASTER GAME DEVELOPMENT PROMPT
+
+PROJECT: BLOCKWILD
+
+Original 3D Voxel Sandbox Survival Game for Android
+
+Act as a professional game development studio consisting of senior Android developers, 3D graphics programmers, voxel-engine developers, world-generation engineers, gameplay designers, AI programmers and UI/UX designers.
+
+Your task is to develop a complete, playable, original 3D voxel sandbox survival game for Android called BLOCKWILD.
+
+The game should belong to the same broad genre as Minecraft, with comparable freedom of exploration, mining, crafting, building, survival, creatures, procedural worlds and dimension-based adventures.
+
+IMPORTANT:
+This is an original game, not a Minecraft clone. Do not use Minecraft's name, logo, source code, textures, sounds, characters, creature designs, interface designs or other protected assets. Create original content while retaining familiar sandbox gameplay concepts.
+
+==================================================
+
+1. PLATFORM AND TECHNOLOGY
+   ==================================================
+
+Platform: Android phones and tablets.
+
+Required technology:
+
+- Kotlin.
+- Jetpack Compose for menus and interface overlays.
+- Android OpenGL ES 3.0 for actual 3D graphics.
+- GLSurfaceView or an appropriate Android rendering surface.
+- Pure Kotlin implementation.
+- Gradle-based Android project.
+- Landscape gameplay orientation.
+
+Do not use a website inside a WebView as the game.
+Do not create a fake 3D screenshot or static interface.
+
+The result must be a real interactive 3D Android game.
+
+Keep the architecture modular and suitable for future expansion.
+
+Do not depend on C/C++ NDK code.
+
+==================================================
+2. GAME WORLD AND VOXEL ENGINE
+
+Create a genuinely explorable procedural 3D block world.
+
+World requirements:
+
+- Seed-based world generation.
+- Procedurally generated terrain.
+- Large explorable world.
+- Chunk-based architecture.
+- Dynamic chunk loading and unloading.
+- Different terrain heights.
+- Natural mountains and valleys.
+- Forests, plains, deserts and oceans.
+- Underground caves.
+- Terrain transitions between biomes.
+- Original block textures.
+
+Use a chunk system with a sensible starting configuration, such as 16 x 16 horizontal blocks per chunk section.
+
+Implement:
+
+- Block coordinate system.
+- World coordinate system.
+- Chunk data storage.
+- Chunk mesh generation.
+- Visible-face culling.
+- Greedy meshing where practical.
+- Frustum culling.
+- Distance-based rendering.
+- Background chunk generation.
+- Efficient mesh updates.
+
+Never rebuild the entire world when one block changes.
+
+The world must extend as the player explores it.
+
+==================================================
+3. GRAPHICS AND VISUAL QUALITY
+
+Create detailed, attractive voxel graphics.
+
+Visual features:
+
+- Detailed cubic terrain.
+- Original pixel-art block textures.
+- Texture atlas.
+- Directional lighting.
+- Dynamic sunlight.
+- Atmospheric fog.
+- Sky rendering.
+- Water surfaces.
+- Transparent foliage.
+- Shadows where performance allows.
+- Environmental particles.
+- Weather effects.
+- Smooth player camera.
+- Beautiful sunrise and sunset.
+- Star-filled night skies.
+
+Use procedural original textures as the initial asset source.
+
+Avoid unlicensed or copied textures.
+
+Provide three graphics presets:
+
+- Low.
+- Medium.
+- High.
+
+Include settings for render distance, visual quality and frame rate.
+
+==================================================
+4. PLAYER SYSTEM
+
+Create a fully controllable player.
+
+Required abilities:
+
+- First-person camera.
+- Optional third-person camera.
+- Walking.
+- Running.
+- Jumping.
+- Sneaking.
+- Swimming.
+- Gravity.
+- Collision detection.
+- Falling.
+- Climbing appropriate surfaces.
+- Camera rotation.
+- Respawning.
+
+Player interaction must be responsive.
+
+Implement accurate collision detection so players do not walk through solid blocks.
+
+The player should have health and hunger systems in Survival Mode.
+
+==================================================
+5. MOBILE TOUCH CONTROLS
+
+Design controls specifically for touchscreen Android devices.
+
+Left side:
+
+- Virtual movement joystick.
+
+Right side:
+
+- Camera rotation by dragging.
+- Jump button.
+- Sneak button.
+- Block interaction button.
+
+Center:
+
+- Crosshair.
+
+Bottom:
+
+- Eight-slot quick selection hotbar.
+
+Additional controls:
+
+- Inventory.
+- Crafting.
+- Pause.
+- Interaction with NPCs and objects.
+
+Block breaking:
+
+- Aim at a block.
+- Display a target outline.
+- Hold the interaction button.
+- Show breaking progress.
+- Remove the block.
+- Add its collectible resource when appropriate.
+
+Block placement:
+
+- Select an inventory item.
+- Aim at a valid block face.
+- Place the selected block in the correct adjacent position.
+
+Make controls customizable in the settings menu.
+
+==================================================
+6. BLOCK DATABASE
+
+Create an expandable block database.
+
+Initial categories:
+
+NATURAL:
+
+- Grass blocks.
+- Soil.
+- Stone.
+- Sand.
+- Gravel.
+- Snow.
+- Clay.
+- Ice.
+
+WOOD:
+
+- Different tree trunks.
+- Planks.
+- Leaves.
+- Logs.
+
+MINERALS:
+
+- Copper ore.
+- Iron-like ore with an original name.
+- Gold ore.
+- Rare glowing crystals.
+- Deep-earth minerals.
+
+BUILDING:
+
+- Bricks.
+- Stone variants.
+- Glass.
+- Stairs.
+- Slabs.
+- Fences.
+- Doors.
+- Decorative blocks.
+
+SPECIAL:
+
+- Light-emitting blocks.
+- Portal materials.
+- Ancient blocks.
+- Rare dimension-specific resources.
+
+Every block must have:
+
+- Unique ID.
+- Texture.
+- Hardness.
+- Material type.
+- Collision properties.
+- Collection requirements.
+- Placement behavior.
+
+==================================================
+7. SURVIVAL MODE
+
+Implement a complete survival experience.
+
+Systems:
+
+- Player health.
+- Hunger.
+- Food.
+- Stamina.
+- Health regeneration.
+- Fall damage.
+- Respawning.
+- Sleeping.
+- Day/night cycle.
+- Weather.
+- Environmental conditions.
+
+The player begins with basic equipment and must collect resources to progress.
+
+Add adjustable difficulty settings.
+
+Keep all combat stylized and non-graphic.
+
+==================================================
+8. CREATIVE MODE
+
+Create a separate Creative Mode.
+
+Features:
+
+- Unlimited building blocks.
+- Free flight.
+- Fast movement.
+- No hunger requirement.
+- No survival damage.
+- Complete block inventory.
+- Quick block selection.
+- Easy building and removal.
+- Free exploration.
+
+Do not mix Creative Mode settings with Survival Mode world data.
+
+==================================================
+9. MINING AND CRAFTING
+
+Implement:
+
+- Resource collection.
+- Mining progression.
+- Crafting interface.
+- Crafting recipes.
+- Furnaces.
+- Smelting.
+- Storage chests.
+- Tool durability.
+- Equipment progression.
+- Rare materials.
+
+Create a functional recipe database.
+
+The recipe interface must show:
+
+- Required ingredients.
+- Ingredient quantities.
+- Output item.
+- Craft button.
+- Whether the player has the required materials.
+
+Do not create buttons that only look functional.
+
+==================================================
+10. BIOMES
+
+Generate diverse original biomes.
+
+Include:
+
+- Green Forest.
+- Open Plains.
+- Desert.
+- Snow Mountains.
+- Dense Jungle.
+- Deep Ocean.
+- Swamp.
+- Rocky Mountains.
+- Mushroom Forest.
+- Crystal Caves.
+
+Each biome must have:
+
+- Different terrain generation.
+- Unique vegetation.
+- Unique colors and block distributions.
+- Appropriate creatures.
+- Different environmental atmosphere.
+- Distinctive structures.
+
+Transitions between biomes should feel natural.
+
+==================================================
+11. ANIMALS AND CREATURES
+
+Create original voxel creatures.
+
+Friendly creatures:
+
+- Grazing animals.
+- Small woodland animals.
+- Birds.
+- Fish.
+- Other original wildlife.
+
+Neutral creatures:
+
+- Large wandering animals.
+- Mountain creatures.
+- Traders and villagers.
+
+Hostile creatures:
+
+- Cave creatures.
+- Night creatures.
+- Swamp creatures.
+- Ancient guardians.
+- Flying creatures.
+
+Every creature should have:
+
+- Original model.
+- Texture.
+- Animation.
+- Health.
+- Movement.
+- AI behavior.
+- Detection system.
+- Spawn conditions.
+- Drops where appropriate.
+
+Implement creature AI using efficient state machines.
+
+Avoid spawning excessive creatures on low-end devices.
+
+==================================================
+12. VILLAGES AND NPCS
+
+Generate villages procedurally.
+
+Include:
+
+- Houses.
+- Roads.
+- Farms.
+- Storage buildings.
+- Market areas.
+- Villagers.
+- Traders.
+
+NPC functionality:
+
+- Walking around settlements.
+- Day/night routines.
+- Basic dialogue.
+- Trading.
+- Different professions.
+- Simple reactions to nearby creatures.
+
+Create original NPC appearances and village architecture.
+
+==================================================
+13. STRUCTURES AND DUNGEONS
+
+Generate discoverable locations:
+
+- Underground mines.
+- Ancient temples.
+- Desert ruins.
+- Forest cabins.
+- Abandoned structures.
+- Underground dungeons.
+- Mountain fortresses.
+- Ocean ruins.
+- Hidden treasure rooms.
+
+Each structure should contain exploration rewards and original environmental designs.
+
+Generate structures with terrain-aware placement.
+
+Avoid structures appearing partially inside mountains or floating randomly.
+
+==================================================
+14. DIMENSION SYSTEM
+
+Create multiple separate dimensions.
+
+DIMENSION 1: THE OVERLAND
+
+The primary world containing:
+
+- Forests.
+- Deserts.
+- Mountains.
+- Oceans.
+- Villages.
+- Caves.
+- Animals.
+- Ordinary survival resources.
+
+DIMENSION 2: THE ASHEN DEPTHS
+
+A dangerous volcanic world containing:
+
+- Lava lakes.
+- Volcanic mountains.
+- Dark fortresses.
+- Unique vegetation.
+- Original hostile creatures.
+- Rare materials.
+- An ancient guardian.
+
+DIMENSION 3: THE VOID EXPANSE
+
+A mysterious endgame dimension containing:
+
+- Floating islands.
+- Strange terrain.
+- Unusual sky.
+- Ancient towers.
+- Rare crystals.
+- Unique creatures.
+- The final boss encounter.
+
+DIMENSION 4: THE DROWNED KINGDOM
+
+A large underwater world containing:
+
+- Underwater cities.
+- Coral forests.
+- Underwater caves.
+- Aquatic creatures.
+- Ancient ruins.
+- Rare treasures.
+
+Each dimension must have independent terrain generation, environment, resources and save data.
+
+==================================================
+15. PORTALS
+
+Create original functional dimension gateways.
+
+Features:
+
+- Discover gateway locations.
+- Collect special resources.
+- Build or activate gateways.
+- Portal animations.
+- Dimension transition effects.
+- Preserve player inventory during transitions.
+- Preserve player location in each dimension.
+- Return gateways.
+
+Portals must actually transfer the player to another generated world.
+
+==================================================
+16. BOSSES
+
+Create original boss encounters.
+
+Boss 1: ELDERROOT
+An ancient guardian of the forest.
+
+Boss 2: CINDER TITAN
+A massive volcanic guardian.
+
+Boss 3: TIDE SOVEREIGN
+A powerful underwater guardian.
+
+Final Boss: VOIDWING
+A giant original flying dragon-like creature in the Void Expanse.
+
+Final boss requirements:
+
+- Large 3D model.
+- Flying movement.
+- Land and takeoff animations.
+- Original magical attacks.
+- Multiple battle phases.
+- Boss health bar.
+- Distinctive environment.
+- Victory event.
+- Special rewards.
+
+Boss behavior must be implemented as actual game logic, not just an animated model.
+
+All boss battles should be visually clear and non-graphic.
+
+After the final victory, allow continued sandbox exploration and building.
+
+==================================================
+17. FARMING AND FOOD
+
+Implement:
+
+- Soil preparation.
+- Planting.
+- Crop growth.
+- Harvesting.
+- Food crafting.
+- Farming tools.
+- Animal feeding.
+- Basic animal breeding.
+
+Crops should grow over in-game time and require suitable environmental conditions.
+
+==================================================
+18. INVENTORY AND STORAGE
+
+Create:
+
+- Player inventory.
+- Eight-slot hotbar.
+- Item stacking.
+- Item selection.
+- Item movement.
+- Storage chests.
+- Item collection.
+- Item dropping.
+- Equipment slots.
+
+Inventory contents must persist after restarting the game.
+
+Create a clean mobile inventory interface.
+
+==================================================
+19. WORLD SAVE AND LOAD
+
+World persistence is essential.
+
+Save:
+
+- World name.
+- World seed.
+- Game mode.
+- Player position.
+- Player orientation.
+- Player inventory.
+- Health and hunger.
+- Modified block positions.
+- Generated chunk data when needed.
+- Dimension data.
+- Discovered locations.
+- Progression state.
+
+Use efficient local storage with chunk-based serialization.
+
+Avoid saving the entire generated world on every frame.
+
+Implement:
+
+- Create new world.
+- Continue existing world.
+- Rename world.
+- Delete world.
+- Automatic saving.
+- Manual saving.
+- Save recovery where possible.
+
+Every saved world must remain available after application restart.
+
+==================================================
+20. MAIN MENU AND UI
+
+Create a professional sandbox game main menu.
+
+Main screen:
+
+- Original BLOCKWILD logo.
+- Play.
+- Create World.
+- My Worlds.
+- Settings.
+- About.
+
+World creation:
+
+- World name.
+- World seed.
+- Creative or Survival.
+- Difficulty.
+- World generation settings.
+
+Pause screen:
+
+- Resume.
+- Save.
+- Settings.
+- Exit to main menu.
+
+In-game HUD:
+
+- Health.
+- Hunger.
+- Hotbar.
+- Crosshair.
+- Inventory.
+- Interaction prompts.
+
+The interface must look like a professionally designed original mobile game, not a generic application dashboard.
+
+==================================================
+21. AUDIO
+
+Create original audio.
+
+Include:
+
+- Background ambience.
+- Forest atmosphere.
+- Cave ambience.
+- Water sounds.
+- Footsteps.
+- Mining sounds.
+- Block placement sounds.
+- Interface sounds.
+- Original boss music.
+- Dimension-specific ambient audio.
+
+Use only original or properly licensed audio.
+
+Provide music and sound effect volume settings.
+
+==================================================
+22. PERFORMANCE AND OPTIMIZATION
+
+Optimize for Android phones.
+
+Requirements:
+
+- Efficient chunk rendering.
+- Visible-face meshing.
+- Greedy meshing where suitable.
+- Frustum culling.
+- Distance-based chunk loading.
+- Memory management.
+- Texture atlases.
+- Efficient collision detection.
+- Optimized creature updates.
+- Background generation.
+- Frame-rate management.
+
+Provide adjustable rendering distance.
+
+Target smooth 30-60 FPS on supported hardware, depending on device capabilities.
+
+Never sacrifice essential gameplay functionality to create unnecessary graphical effects.
+
+Prevent:
+
+- Application crashes.
+- Memory leaks.
+- Excessive loading screens.
+- Chunk loading freezes.
+- Lost world progress.
+- Duplicate entities.
+
+==================================================
+23. DEVELOPMENT ROADMAP
+
+Build the game incrementally, maintaining one working project.
+
+PHASE 1: CORE PLAYABLE GAME
+
+- Main menu.
+- New world creation.
+- Real 3D terrain.
+- First-person player movement.
+- Camera rotation.
+- Jumping.
+- Gravity.
+- Collision.
+- Block breaking.
+- Block placement.
+- Hotbar.
+- Basic chunk generation.
+- Local save and load.
+
+PHASE 2: SURVIVAL
+
+- Health.
+- Hunger.
+- Mining.
+- Resources.
+- Crafting.
+- Inventory.
+- Food.
+- Basic animals.
+
+PHASE 3: WORLD EXPANSION
+
+- Multiple biomes.
+- Oceans.
+- Mountains.
+- Caves.
+- Structures.
+- Villages.
+- NPCs.
+- More creatures.
+
+PHASE 4: DIMENSIONS
+
+- Ashen Depths.
+- Void Expanse.
+- Drowned Kingdom.
+- Portals.
+- Dimension-specific resources.
+
+PHASE 5: ADVENTURE
+
+- Boss encounters.
+- Dungeon progression.
+- Rare materials.
+- Special equipment.
+- Achievements.
+
+PHASE 6: POLISH
+
+- Advanced lighting.
+- Original sound.
+- Better animations.
+- Weather.
+- Improved AI.
+- Performance optimization.
+
+PHASE 7: FUTURE UPDATE
+
+- Multiplayer architecture planning.
+- Online world synchronization.
+- Friends and shared building.
+- Dedicated backend and security.
+
+Do not attempt to generate all phases at the expense of a working first build.
+
+==================================================
+24. CRITICAL DEVELOPMENT RULES
+
+1. The game must be genuinely playable.
+2. Never generate a static mockup and call it a game.
+3. Never create fake gameplay buttons.
+4. Never replace actual 3D rendering with screenshots.
+5. Keep existing working features when adding new systems.
+6. Use modular, maintainable Kotlin code.
+7. Test collision, controls, saving and loading.
+8. Fix compilation errors.
+9. Test changes in the Android emulator.
+10. Use original creative assets.
+11. Never silently remove functionality.
+12. Keep memory and processing suitable for Android.
+13. Do not pretend that unfinished features are complete.
+14. Maintain a clear list of implemented, partial and planned features.
+
+==================================================
+25. FIRST BUILD REQUIREMENT
+
+For the first generation, prioritize PHASE 1.
+
+Deliver a working Android application that allows the player to:
+
+- Open the game.
+- Create a new world.
+- Enter a real 3D voxel environment.
+- Move around using touch controls.
+- Look around.
+- Jump.
+- Explore procedural terrain.
+- Break blocks.
+- Collect blocks.
+- Place blocks.
+- Select blocks using the hotbar.
+- Save the world.
+- Exit and reopen the same world.
+
+The player must be able to verify that these features actually work.
+
+After building Phase 1:
+
+- Run the Gradle build.
+- Fix compilation errors.
+- Test the application.
+- Inspect gameplay.
+- Fix serious bugs.
+- Preserve the working codebase.
+
+Then wait for the next development instruction before moving to the next phase.
+
+FINAL GOAL:
+
+Create BLOCKWILD as a deep, original, long-term voxel sandbox survival adventure for Android, with enormous exploration potential, creative building, procedural worlds, creatures, crafting, multiple dimensions and memorable boss encounters.
+
+Prioritize actual working gameplay, code quality, stable performance and original intellectual property over impressive-looking but nonfunctional demonstrations.
