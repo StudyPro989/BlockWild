@@ -46,6 +46,11 @@
     <string name="hud_scale_label">Touch Control Scale</string>
     <string name="show_coords_label">Show Coordinates &amp; FPS</string>
     <string name="invert_y_label">Invert Look Vertical</string>
+    <string name="sfx_volume_label">Sound Effects Volume</string>
+    <string name="music_volume_label">Ambient Music Volume</string>
+    <string name="dynamic_weather_label">Dynamic Weather &amp; Particles</string>
+    <string name="console_hud_mode_label">Controller &amp; Console HUD</string>
+    <string name="gamepad_sensitivity_label">Controller Look Sensitivity</string>
     <string name="pause_title">World Paused</string>
     <string name="pause_resume">Resume</string>
     <string name="pause_save_world">Save World</string>

@@ -108,7 +108,7 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
                 if (uIsTranslucent > 0.5) {
                     localFrac = fract(vLocalUv + vec2(sin(uTime * 1.4 + vWorldPos.z * 0.5) * 0.03, uTime * 0.04));
                 }
-                vec2 atlasUv = vTileOrigin + (0.002 + localFrac * 0.996) * 0.125;
+                vec2 atlasUv = vTileOrigin + (0.002 + localFrac * 0.996) * 0.0625;
                 vec4 tex = texture(uAtlas, atlasUv);
                 if (tex.a < 0.05) discard;
 

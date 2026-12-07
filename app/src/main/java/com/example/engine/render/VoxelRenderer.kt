@@ -5,11 +5,20 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import com.example.engine.block.BlockType
+import com.example.engine.block.ItemKind
+import com.example.engine.block.ItemType
 import com.example.engine.creature.CreatureRenderData
 import com.example.engine.creature.CreatureSpecies
+import com.example.engine.player.BackAccessory
+import com.example.engine.player.HeadgearStyle
+import com.example.engine.player.PlayerSkin
 import com.example.engine.world.ChunkCoord
 import com.example.engine.world.ChunkData
 import com.example.engine.world.ChunkMeshData
+import com.example.engine.world.ParticleRenderData
+import com.example.engine.world.WeatherType
+import com.example.engine.world.WorldDimension
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -20,6 +29,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 
 class ChunkGpuBuffers(
@@ -50,11 +60,25 @@ data class RenderSnapshot(
     val playerZ: Float = 0f,
     val playerYawRad: Float = 0f,
     val walkPhase: Float = 0f,
+    val playerSkin: PlayerSkin = PlayerSkin.RANGER,
+    val heldItemId: Int = 0,
+    val isBreaking: Boolean = false,
+    val isSneaking: Boolean = false,
+    val isSprinting: Boolean = false,
+    val isInWater: Boolean = false,
+    val isFlying: Boolean = false,
+    val actionSwingProgress: Float = 0f,
+    val equipDipProgress: Float = 0f,
     val hasTargetBlock: Boolean = false,
     val targetX: Int = 0,
     val targetY: Int = 0,
     val targetZ: Int = 0,
     val breakProgress: Float = 0f,
+    val dimension: WorldDimension = WorldDimension.OVERLAND,
+    val weatherType: WeatherType = WeatherType.CLEAR,
+    val weatherIntensity: Float = 0f,
+    val lightningFlash: Float = 0f,
+    val particles: List<ParticleRenderData> = emptyList(),
     val creatures: List<CreatureRenderData> = emptyList()
 )
 
@@ -168,33 +192,87 @@ class VoxelRenderer(
         Matrix.invertM(invVpMatrix, 0, vpMatrix, 0)
         frustum.update(vpMatrix)
 
-        // Atmosphere & Day/Night cycle
+        // Atmosphere & Day/Night cycle (with dimension overrides)
         val angle = (snap.timeOfDay - 0.25f) * (2f * PI.toFloat())
         val sunDirX = cos(angle) * 0.7f
         val sunDirY = sin(angle)
         val sunDirZ = 0.4f
-        val dayFactor = ((sunDirY + 0.25f) / 1.25f).coerceIn(0f, 1f)
+        val baseDayFactor = ((sunDirY + 0.25f) / 1.25f).coerceIn(0f, 1f)
         val duskFactor = (1f - kotlin.math.abs(sunDirY) * 3.5f).coerceIn(0f, 1f)
-        val nightFactor = (1f - dayFactor * 1.4f).coerceIn(0f, 1f)
 
-        val zenithR = lerp(0.04f, 0.24f, dayFactor) + duskFactor * 0.10f
-        val zenithG = lerp(0.06f, 0.42f, dayFactor)
-        val zenithB = lerp(0.11f, 0.56f, dayFactor)
+        val dayFactor: Float
+        val nightFactor: Float
+        val baseZenithR: Float; val baseZenithG: Float; val baseZenithB: Float
+        val baseHorizonR: Float; val baseHorizonG: Float; val baseHorizonB: Float
+        val baseSunR: Float; val baseSunG: Float; val baseSunB: Float
+        val baseAmbR: Float; val baseAmbG: Float; val baseAmbB: Float
+        val baseFogScale: Float
 
-        val horizonR = lerp(0.08f, 0.49f, dayFactor) + duskFactor * 0.24f
-        val horizonG = lerp(0.10f, 0.56f, dayFactor) + duskFactor * 0.08f
-        val horizonB = lerp(0.14f, 0.54f, dayFactor) - duskFactor * 0.12f
+        when (snap.dimension) {
+            WorldDimension.OVERLAND -> {
+                dayFactor = baseDayFactor
+                nightFactor = (1f - dayFactor * 1.4f).coerceIn(0f, 1f)
+                baseZenithR = lerp(0.04f, 0.24f, dayFactor) + duskFactor * 0.10f
+                baseZenithG = lerp(0.06f, 0.42f, dayFactor)
+                baseZenithB = lerp(0.11f, 0.56f, dayFactor)
+                baseHorizonR = lerp(0.08f, 0.49f, dayFactor) + duskFactor * 0.24f
+                baseHorizonG = lerp(0.10f, 0.56f, dayFactor) + duskFactor * 0.08f
+                baseHorizonB = lerp(0.14f, 0.54f, dayFactor) - duskFactor * 0.12f
+                baseSunR = lerp(0.18f, 0.96f, dayFactor) + duskFactor * 0.08f
+                baseSunG = lerp(0.20f, 0.90f, dayFactor) - duskFactor * 0.16f
+                baseSunB = lerp(0.30f, 0.78f, dayFactor) - duskFactor * 0.28f
+                baseAmbR = lerp(0.15f, 0.42f, dayFactor)
+                baseAmbG = lerp(0.17f, 0.45f, dayFactor)
+                baseAmbB = lerp(0.24f, 0.44f, dayFactor)
+                baseFogScale = 1.65f
+            }
+            WorldDimension.ASHEN_DEPTHS -> {
+                dayFactor = 0.55f
+                nightFactor = 0.0f
+                baseZenithR = 0.14f; baseZenithG = 0.04f; baseZenithB = 0.04f
+                baseHorizonR = 0.44f; baseHorizonG = 0.15f; baseHorizonB = 0.07f
+                baseSunR = 0.92f; baseSunG = 0.44f; baseSunB = 0.22f
+                baseAmbR = 0.40f; baseAmbG = 0.23f; baseAmbB = 0.18f
+                baseFogScale = 2.05f
+            }
+            WorldDimension.VOID_EXPANSE -> {
+                dayFactor = 0.48f
+                nightFactor = 1.0f
+                baseZenithR = 0.03f; baseZenithG = 0.02f; baseZenithB = 0.08f
+                baseHorizonR = 0.14f; baseHorizonG = 0.08f; baseHorizonB = 0.26f
+                baseSunR = 0.62f; baseSunG = 0.48f; baseSunB = 0.88f
+                baseAmbR = 0.32f; baseAmbG = 0.28f; baseAmbB = 0.44f
+                baseFogScale = 1.55f
+            }
+            WorldDimension.DROWNED_KINGDOM -> {
+                dayFactor = 0.72f
+                nightFactor = 0.0f
+                baseZenithR = 0.06f; baseZenithG = 0.26f; baseZenithB = 0.36f
+                baseHorizonR = 0.14f; baseHorizonG = 0.46f; baseHorizonB = 0.52f
+                baseSunR = 0.52f; baseSunG = 0.86f; baseSunB = 0.92f
+                baseAmbR = 0.28f; baseAmbG = 0.44f; baseAmbB = 0.48f
+                baseFogScale = 2.10f
+            }
+        }
 
-        val sunR = lerp(0.18f, 0.96f, dayFactor) + duskFactor * 0.08f
-        val sunG = lerp(0.20f, 0.90f, dayFactor) - duskFactor * 0.16f
-        val sunB = lerp(0.30f, 0.78f, dayFactor) - duskFactor * 0.28f
+        val wDarken = (snap.weatherType.skyDarken * snap.weatherIntensity).coerceIn(0f, 0.75f)
+        val flash = (snap.lightningFlash * 0.55f).coerceIn(0f, 0.6f)
+        val zenithR = (lerp(baseZenithR, 0.16f, wDarken) + flash * 0.55f).coerceIn(0f, 1f)
+        val zenithG = (lerp(baseZenithG, 0.19f, wDarken) + flash * 0.60f).coerceIn(0f, 1f)
+        val zenithB = (lerp(baseZenithB, 0.24f, wDarken) + flash * 0.72f).coerceIn(0f, 1f)
+        val horizonR = (lerp(baseHorizonR, 0.24f, wDarken) + flash * 0.48f).coerceIn(0f, 1f)
+        val horizonG = (lerp(baseHorizonG, 0.28f, wDarken) + flash * 0.52f).coerceIn(0f, 1f)
+        val horizonB = (lerp(baseHorizonB, 0.33f, wDarken) + flash * 0.64f).coerceIn(0f, 1f)
+        val sunR = (baseSunR * (1f - wDarken * 0.55f) + flash * 0.5f).coerceIn(0f, 1f)
+        val sunG = (baseSunG * (1f - wDarken * 0.55f) + flash * 0.55f).coerceIn(0f, 1f)
+        val sunB = (baseSunB * (1f - wDarken * 0.45f) + flash * 0.65f).coerceIn(0f, 1f)
+        val ambR = (baseAmbR * (1f - wDarken * 0.25f) + flash * 0.40f).coerceIn(0f, 1f)
+        val ambG = (baseAmbG * (1f - wDarken * 0.25f) + flash * 0.42f).coerceIn(0f, 1f)
+        val ambB = (baseAmbB * (1f - wDarken * 0.20f) + flash * 0.50f).coerceIn(0f, 1f)
+        val fogScale = baseFogScale * lerp(1f, snap.weatherType.fogMultiplier, snap.weatherIntensity)
 
-        val ambR = lerp(0.15f, 0.42f, dayFactor)
-        val ambG = lerp(0.17f, 0.45f, dayFactor)
-        val ambB = lerp(0.24f, 0.44f, dayFactor)
-
-        // Deep atmospheric fog tuned to render distance
-        val fogDensity = (1.65f / farPlane).coerceIn(0.008f, 0.028f)
+        // Deep atmospheric fog tuned to render distance & weather
+        val fogDensity = (fogScale / farPlane).coerceIn(0.008f, 0.042f)
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
@@ -203,7 +281,7 @@ class VoxelRenderer(
             zenithR, zenithG, zenithB,
             horizonR, horizonG, horizonB,
             sunDirX, sunDirY, sunDirZ,
-            nightFactor
+            (nightFactor * (1f - wDarken * 0.7f)).coerceIn(0f, 1f)
         )
 
         // Collect visible chunks sorted roughly front-to-back
@@ -272,9 +350,22 @@ class VoxelRenderer(
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
 
+        // 4b. Block Break / Combat World Particles & 3D Weather Precipitation
+        if (snap.particles.isNotEmpty()) {
+            renderWorldParticles(snap.particles)
+        }
+        if (snap.weatherIntensity > 0.04f && snap.weatherType != WeatherType.CLEAR) {
+            renderWeather(snap)
+        }
+
         // 5. Target Block Outline & Break Progress
         if (snap.hasTargetBlock) {
             renderTargetOutline(snap.targetX, snap.targetY, snap.targetZ, snap.breakProgress)
+        }
+
+        // 6. First-Person Held Hand / Block / Tool Viewmodel
+        if (!snap.isThirdPerson) {
+            renderFirstPersonHeldItem(snap, dayFactor)
         }
 
         // Frame pacing for 30 FPS Low preset / battery saving
@@ -348,6 +439,134 @@ class VoxelRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    private fun renderWorldParticles(particles: List<ParticleRenderData>) {
+        val sp = simpleShader ?: return
+        sp.use()
+        val mvpLoc = sp.uniformLocation("uModelViewProj")
+        val colorLoc = sp.uniformLocation("uColor")
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glBindVertexArray(unitCubeVao)
+
+        for (p in particles) {
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
+            Matrix.rotateM(modelMatrix, 0, (elapsedTime * 180f + p.x * 40f), 0.4f, 1f, 0.2f)
+            Matrix.scaleM(modelMatrix, 0, p.size, p.size, p.size)
+            Matrix.translateM(modelMatrix, 0, -0.5f, -0.5f, -0.5f)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(colorLoc, p.r, p.g, p.b, p.alpha * 0.9f)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
+        }
+
+        GLES30.glBindVertexArray(0)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    private fun renderWeather(snap: RenderSnapshot) {
+        val sp = simpleShader ?: return
+        val w = snap.weatherType
+        val intensity = snap.weatherIntensity.coerceIn(0f, 1f)
+        val count = (150 * intensity).toInt().coerceAtLeast(1)
+
+        val fallSpeed: Float
+        val sx: Float
+        val sy: Float
+        val sz: Float
+        val tiltZ: Float
+        val r: Float
+        val g: Float
+        val b: Float
+        val alpha: Float
+
+        when (w) {
+            WeatherType.RAIN -> {
+                fallSpeed = 16.5f
+                sx = 0.032f; sy = 0.68f; sz = 0.032f; tiltZ = 9f
+                r = 0.62f; g = 0.78f; b = 0.96f; alpha = 0.48f
+            }
+            WeatherType.STORM -> {
+                fallSpeed = 21.0f
+                sx = 0.036f; sy = 0.85f; sz = 0.036f; tiltZ = 16f
+                r = 0.54f; g = 0.70f; b = 0.92f; alpha = 0.56f
+            }
+            WeatherType.SNOW -> {
+                fallSpeed = 2.6f
+                sx = 0.13f; sy = 0.13f; sz = 0.13f; tiltZ = 0f
+                r = 0.94f; g = 0.97f; b = 1.0f; alpha = 0.78f
+            }
+            WeatherType.ASH_FALL -> {
+                fallSpeed = -1.8f // rising ember ash
+                sx = 0.10f; sy = 0.10f; sz = 0.10f; tiltZ = 0f
+                r = 0.98f; g = 0.46f; b = 0.18f; alpha = 0.75f
+            }
+            WeatherType.VOID_SPORES -> {
+                fallSpeed = -0.9f
+                sx = 0.11f; sy = 0.11f; sz = 0.11f; tiltZ = 0f
+                r = 0.82f; g = 0.44f; b = 0.98f; alpha = 0.68f
+            }
+            WeatherType.ABYSSAL_BUBBLES -> {
+                fallSpeed = -2.2f
+                sx = 0.12f; sy = 0.12f; sz = 0.12f; tiltZ = 0f
+                r = 0.42f; g = 0.92f; b = 0.94f; alpha = 0.62f
+            }
+            WeatherType.CLEAR -> return
+        }
+
+        sp.use()
+        val mvpLoc = sp.uniformLocation("uModelViewProj")
+        val colorLoc = sp.uniformLocation("uColor")
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        GLES30.glBindVertexArray(unitCubeVao)
+
+        val spanX = 24f
+        val spanY = 16f
+        val spanZ = 24f
+
+        for (i in 0 until count) {
+            val h1 = ((i * 73856093) xor 0x1934F) and 0xFFFF
+            val h2 = ((i * 19349663) xor 0x5A21B) and 0xFFFF
+            val h3 = ((i * 83492791) xor 0x3C7E9) and 0xFFFF
+            val seedX = (h1 / 65535f) * spanX
+            val seedY = (h2 / 65535f) * spanY
+            val seedZ = (h3 / 65535f) * spanZ
+
+            val swayX = if (w == WeatherType.RAIN || w == WeatherType.STORM) {
+                elapsedTime * 2.2f
+            } else {
+                sin(elapsedTime * 1.4f + i) * 0.9f
+            }
+            val swayZ = if (w == WeatherType.RAIN || w == WeatherType.STORM) 0f else cos(elapsedTime * 1.1f + i) * 0.7f
+
+            val rawX = seedX + swayX - snap.cameraX
+            val rawY = seedY - elapsedTime * fallSpeed - snap.cameraY
+            val rawZ = seedZ + swayZ - snap.cameraZ
+
+            val wx = snap.cameraX + (rawX - floor(rawX / spanX) * spanX) - spanX * 0.5f
+            val wy = snap.cameraY + (rawY - floor(rawY / spanY) * spanY) - spanY * 0.5f
+            val wz = snap.cameraZ + (rawZ - floor(rawZ / spanZ) * spanZ) - spanZ * 0.5f
+
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, wx, wy, wz)
+            if (tiltZ != 0f) Matrix.rotateM(modelMatrix, 0, tiltZ, 0f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+            Matrix.translateM(modelMatrix, 0, -0.5f, -0.5f, -0.5f)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(colorLoc, r, g, b, alpha * intensity)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
+        }
+
+        GLES30.glBindVertexArray(0)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
     private fun renderPlayerAvatar(snap: RenderSnapshot) {
         val sp = simpleShader ?: return
         sp.use()
@@ -355,40 +574,287 @@ class VoxelRenderer(
         val colorLoc = sp.uniformLocation("uColor")
 
         val yawDeg = Math.toDegrees(-snap.playerYawRad.toDouble()).toFloat()
-        val swing = sin(snap.walkPhase) * 28f
+        val swingAmp = if (snap.isSprinting) 36f else 28f
+        val swing = sin(snap.walkPhase) * swingAmp
+        val skin = snap.playerSkin
+        val actionArc = sin(snap.actionSwingProgress * PI.toFloat()) * -52f
+        val breakSwing = if (snap.isBreaking) -sin(elapsedTime * 16f) * 32f - 28f else actionArc
+        val breathBob = sin(elapsedTime * 2.4f) * 0.015f
+        val bodyTiltX = when {
+            snap.isFlying || snap.isInWater -> -24f
+            snap.isSneaking -> -18f
+            else -> 0f
+        }
+        val crouchDrop = if (snap.isSneaking) -0.14f else 0f
 
         fun drawPart(
             ox: Float, oy: Float, oz: Float,
             sx: Float, sy: Float, sz: Float,
             rotX: Float, pivotY: Float,
-            r: Float, g: Float, b: Float
+            argb: Long,
+            shade: Float = 1f,
+            applyUpperTilt: Boolean = false
         ) {
+            val (r, g, b) = skin.rgb(argb)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, snap.playerX, snap.playerY, snap.playerZ)
             Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-            Matrix.translateM(modelMatrix, 0, ox, oy + pivotY, oz)
+            if (applyUpperTilt && bodyTiltX != 0f) {
+                Matrix.translateM(modelMatrix, 0, 0f, 0.72f + crouchDrop, 0f)
+                Matrix.rotateM(modelMatrix, 0, bodyTiltX, 1f, 0f, 0f)
+                Matrix.translateM(modelMatrix, 0, 0f, -(0.72f + crouchDrop), 0f)
+            }
+            Matrix.translateM(modelMatrix, 0, ox, oy + pivotY + (if (applyUpperTilt) crouchDrop + breathBob else 0f), oz)
             if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, rotX, 1f, 0f, 0f)
             Matrix.translateM(modelMatrix, 0, -sx * 0.5f, -pivotY, -sz * 0.5f)
             Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
-            GLES30.glUniform4f(colorLoc, r, g, b, 1f)
+            GLES30.glUniform4f(colorLoc, r * shade, g * shade, b * shade, 1f)
             GLES30.glBindVertexArray(unitCubeVao)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
         }
 
-        // Boots & Legs (earthy timber brown)
-        drawPart(-0.12f, 0.0f, 0f, 0.22f, 0.68f, 0.22f, swing, 0.68f, 0.36f, 0.26f, 0.19f)
-        drawPart(0.12f, 0.0f, 0f, 0.22f, 0.68f, 0.22f, -swing, 0.68f, 0.36f, 0.26f, 0.19f)
-        // Explorer Tunic Torso (moss green)
-        drawPart(0f, 0.68f, 0f, 0.48f, 0.68f, 0.26f, 0f, 0f, 0.29f, 0.49f, 0.33f)
-        // Travel Pack (warm leather)
-        drawPart(0f, 0.74f, 0.19f, 0.36f, 0.46f, 0.16f, 0f, 0f, 0.56f, 0.39f, 0.22f)
-        // Arms
-        drawPart(-0.34f, 0.68f, 0f, 0.18f, 0.64f, 0.18f, -swing * 0.8f, 0.64f, 0.78f, 0.64f, 0.50f)
-        drawPart(0.34f, 0.68f, 0f, 0.18f, 0.64f, 0.18f, swing * 0.8f, 0.64f, 0.78f, 0.64f, 0.50f)
-        // Head & Hood
-        drawPart(0f, 1.36f, 0f, 0.42f, 0.42f, 0.42f, 0f, 0f, 0.82f, 0.68f, 0.55f)
+        // Boots (lower) & Trousers (upper)
+        drawPart(-0.12f, 0.0f, 0f, 0.23f, 0.22f, 0.24f, swing, 0.68f, skin.bootColor)
+        drawPart(0.12f, 0.0f, 0f, 0.23f, 0.22f, 0.24f, -swing, 0.68f, skin.bootColor)
+        drawPart(-0.12f, 0.22f, 0f, 0.22f, 0.46f, 0.22f, swing, 0.46f, skin.trouserColor)
+        drawPart(0.12f, 0.22f, 0f, 0.22f, 0.46f, 0.22f, -swing, 0.46f, skin.trouserColor)
+
+        // Torso & Belt / Tunic Accent
+        drawPart(0f, 0.68f, 0f, 0.48f, 0.68f, 0.26f, 0f, 0f, skin.tunicColor, applyUpperTilt = true)
+        drawPart(0f, 0.72f, 0f, 0.50f, 0.10f, 0.28f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
+        drawPart(0f, 1.24f, -0.01f, 0.34f, 0.12f, 0.28f, 0f, 0f, skin.tunicAccentColor, 0.92f, applyUpperTilt = true)
+
+        // Back Accessory
+        when (skin.backAccessory) {
+            BackAccessory.TRAVEL_PACK -> {
+                drawPart(0f, 0.74f, 0.20f, 0.36f, 0.46f, 0.16f, 0f, 0f, skin.backAccessoryColor, applyUpperTilt = true)
+                drawPart(0f, 1.06f, 0.22f, 0.38f, 0.12f, 0.18f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
+            }
+            BackAccessory.CAPE -> {
+                val capeSway = 10f + kotlin.math.abs(swing) * 0.45f + (if (snap.isSprinting) 12f else 0f)
+                drawPart(0f, 0.42f, 0.17f, 0.44f, 0.88f, 0.06f, capeSway, 0.88f, skin.backAccessoryColor, applyUpperTilt = true)
+            }
+            BackAccessory.QUIVER -> {
+                drawPart(-0.08f, 0.80f, 0.18f, 0.16f, 0.48f, 0.14f, 0f, 0f, skin.backAccessoryColor, applyUpperTilt = true)
+                drawPart(-0.10f, 1.28f, 0.18f, 0.08f, 0.12f, 0.08f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
+            }
+        }
+
+        // Left Arm (Sleeve + Hand)
+        val idleArm = sin(elapsedTime * 2.1f) * 3f
+        drawPart(-0.34f, 0.94f, 0f, 0.19f, 0.38f, 0.19f, -swing * 0.8f - idleArm, 0.38f, skin.sleeveColor, applyUpperTilt = true)
+        drawPart(-0.34f, 0.68f, 0f, 0.18f, 0.26f, 0.18f, -swing * 0.8f - idleArm, 0.64f, skin.skinColor, applyUpperTilt = true)
+
+        // Right Arm (Sleeve + Hand)
+        val rightRot = swing * 0.8f + breakSwing + idleArm
+        drawPart(0.34f, 0.94f, 0f, 0.19f, 0.38f, 0.19f, rightRot, 0.38f, skin.sleeveColor, applyUpperTilt = true)
+        drawPart(0.34f, 0.68f, 0f, 0.18f, 0.26f, 0.18f, rightRot, 0.64f, skin.skinColor, applyUpperTilt = true)
+
+        // Right-hand Held Item in 3rd-person
+        if (snap.heldItemId > 0) {
+            val block = BlockType.fromItemId(snap.heldItemId)
+            val item = ItemType.fromId(snap.heldItemId)
+            val heldArgb = block?.swatchColor ?: item?.swatchColor ?: 0xFFA0A0A0L
+            val weaponParts = if (item != null) WeaponModels3D.partsFor(item) else emptyList()
+            if (block != null) {
+                drawPart(0.36f, 0.56f, -0.18f, 0.22f, 0.22f, 0.22f, rightRot, 0.76f, heldArgb, applyUpperTilt = true)
+            } else if (weaponParts.isNotEmpty()) {
+                GLES30.glBindVertexArray(unitCubeVao)
+                for (part in weaponParts) {
+                    val (pr, pg, pb) = skin.rgb(part.argb)
+                    val factor = if (part.emissive) 1.0f else part.shade * 0.96f
+                    Matrix.setIdentityM(modelMatrix, 0)
+                    Matrix.translateM(modelMatrix, 0, snap.playerX, snap.playerY, snap.playerZ)
+                    Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+                    if (bodyTiltX != 0f) {
+                        Matrix.translateM(modelMatrix, 0, 0f, 0.72f + crouchDrop, 0f)
+                        Matrix.rotateM(modelMatrix, 0, bodyTiltX, 1f, 0f, 0f)
+                        Matrix.translateM(modelMatrix, 0, 0f, -(0.72f + crouchDrop), 0f)
+                    }
+                    Matrix.translateM(modelMatrix, 0, 0.34f, 1.32f + crouchDrop + breathBob, 0f)
+                    if (rightRot != 0f) Matrix.rotateM(modelMatrix, 0, rightRot, 1f, 0f, 0f)
+                    Matrix.translateM(modelMatrix, 0, 0.0f, -0.58f, -0.05f)
+                    Matrix.rotateM(modelMatrix, 0, -72f, 1f, 0f, 0f)
+                    Matrix.rotateM(modelMatrix, 0, -8f, 0f, 1f, 0f)
+                    Matrix.scaleM(modelMatrix, 0, 0.84f, 0.84f, 0.84f)
+                    Matrix.translateM(modelMatrix, 0, part.ox, part.oy, part.oz)
+                    if (part.rx != 0f) Matrix.rotateM(modelMatrix, 0, part.rx, 1f, 0f, 0f)
+                    if (part.ry != 0f) Matrix.rotateM(modelMatrix, 0, part.ry, 0f, 1f, 0f)
+                    if (part.rz != 0f) Matrix.rotateM(modelMatrix, 0, part.rz, 0f, 0f, 1f)
+                    Matrix.scaleM(modelMatrix, 0, part.sx, part.sy, part.sz)
+                    Matrix.translateM(modelMatrix, 0, -0.5f, -0.5f, -0.5f)
+                    Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+                    GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+                    GLES30.glUniform4f(colorLoc, pr * factor, pg * factor, pb * factor, 1f)
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
+                }
+            } else if (item != null) {
+                drawPart(0.35f, 0.52f, -0.22f, 0.08f, 0.08f, 0.34f, rightRot - 18f, 0.80f, heldArgb, applyUpperTilt = true)
+            }
+        }
+
+        // Head & Eyes (-Z faces forward)
+        drawPart(0f, 1.36f, 0f, 0.42f, 0.42f, 0.42f, 0f, 0f, skin.skinColor, applyUpperTilt = true)
+        drawPart(-0.10f, 1.54f, -0.215f, 0.07f, 0.06f, 0.03f, 0f, 0f, skin.eyeColor, applyUpperTilt = true)
+        drawPart(0.10f, 1.54f, -0.215f, 0.07f, 0.06f, 0.03f, 0f, 0f, skin.eyeColor, applyUpperTilt = true)
+
+        // Headgear
+        when (skin.headgearStyle) {
+            HeadgearStyle.HAIR_CAP -> {
+                drawPart(0f, 1.66f, 0.01f, 0.44f, 0.14f, 0.44f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0f, 1.40f, 0.20f, 0.43f, 0.30f, 0.06f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+            }
+            HeadgearStyle.VISOR_HELM -> {
+                drawPart(0f, 1.64f, 0f, 0.46f, 0.16f, 0.46f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0f, 1.42f, 0.16f, 0.45f, 0.28f, 0.14f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0f, 1.78f, 0f, 0.12f, 0.10f, 0.34f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
+            }
+            HeadgearStyle.HOOD, HeadgearStyle.FUR_HOOD -> {
+                drawPart(0f, 1.66f, 0.02f, 0.46f, 0.16f, 0.46f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(-0.22f, 1.38f, 0.02f, 0.06f, 0.36f, 0.44f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0.22f, 1.38f, 0.02f, 0.06f, 0.36f, 0.44f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0f, 1.38f, 0.20f, 0.46f, 0.36f, 0.08f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+            }
+            HeadgearStyle.BANDANA -> {
+                drawPart(0f, 1.62f, 0f, 0.45f, 0.14f, 0.45f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0f, 1.56f, 0.24f, 0.16f, 0.14f, 0.08f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
+            }
+            HeadgearStyle.WORK_CAP -> {
+                drawPart(0f, 1.68f, 0f, 0.44f, 0.12f, 0.44f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
+                drawPart(0f, 1.64f, -0.24f, 0.38f, 0.05f, 0.14f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
+            }
+        }
+        GLES30.glBindVertexArray(0)
+    }
+
+    private fun renderFirstPersonHeldItem(snap: RenderSnapshot, dayFactor: Float) {
+        val sp = simpleShader ?: return
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        sp.use()
+        val mvpLoc = sp.uniformLocation("uModelViewProj")
+        val colorLoc = sp.uniformLocation("uColor")
+
+        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val fpProj = FloatArray(16)
+        Matrix.perspectiveM(fpProj, 0, 58f, aspect, 0.05f, 12f)
+
+        val idleBreath = sin(elapsedTime * 2.2f) * 0.008f
+        val bobX = cos(snap.walkPhase * 0.5f) * 0.026f
+        val bobY = kotlin.math.abs(sin(snap.walkPhase * 0.5f)) * 0.028f + idleBreath
+        val equipDip = sin(snap.equipDipProgress * PI.toFloat()) * 0.24f
+        val actionArc = sin(snap.actionSwingProgress * PI.toFloat())
+        val swingAngle = if (snap.isBreaking) {
+            -sin(elapsedTime * 15f) * 28f - 18f
+        } else {
+            -actionArc * 38f
+        }
+        val swingPush = if (snap.isBreaking) {
+            kotlin.math.abs(sin(elapsedTime * 15f)) * 0.08f
+        } else {
+            actionArc * 0.11f
+        }
+        val lightScale = 0.48f + 0.52f * dayFactor
+        val skin = snap.playerSkin
+
+        fun drawViewBox(
+            tx: Float, ty: Float, tz: Float,
+            sx: Float, sy: Float, sz: Float,
+            rx: Float, ry: Float, rz: Float,
+            argb: Long,
+            shade: Float = 1f
+        ) {
+            val (r, g, b) = skin.rgb(argb)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, tx + bobX, ty - bobY - equipDip, tz - swingPush)
+            if (rx != 0f) Matrix.rotateM(modelMatrix, 0, rx, 1f, 0f, 0f)
+            if (ry != 0f) Matrix.rotateM(modelMatrix, 0, ry, 0f, 1f, 0f)
+            if (rz != 0f) Matrix.rotateM(modelMatrix, 0, rz, 0f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+            Matrix.translateM(modelMatrix, 0, -0.5f, -0.5f, -0.5f)
+            Matrix.multiplyMM(mvpMatrix, 0, fpProj, 0, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(colorLoc, r * shade * lightScale, g * shade * lightScale, b * shade * lightScale, 1f)
+            GLES30.glBindVertexArray(unitCubeVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
+        }
+
+        val itemId = snap.heldItemId
+        val block = BlockType.fromItemId(itemId)
+        val item = ItemType.fromId(itemId)
+
+        if (block != null) {
+            // Held 3D Block Cube in bottom-right corner
+            drawViewBox(
+                tx = 0.56f, ty = -0.36f, tz = -0.92f,
+                sx = 0.28f, sy = 0.28f, sz = 0.28f,
+                rx = 16f + swingAngle, ry = -34f, rz = -8f,
+                argb = block.swatchColor,
+                shade = 1f
+            )
+            // Subtle hand cradling below
+            drawViewBox(
+                tx = 0.64f, ty = -0.56f, tz = -0.98f,
+                sx = 0.16f, sy = 0.24f, sz = 0.18f,
+                rx = -22f + swingAngle * 0.6f, ry = -16f, rz = 12f,
+                argb = skin.skinColor,
+                shade = 0.94f
+            )
+        } else if (item != null) {
+            // Arm forearm
+            drawViewBox(
+                tx = 0.66f, ty = -0.54f, tz = -0.96f,
+                sx = 0.16f, sy = 0.26f, sz = 0.24f,
+                rx = -28f + swingAngle * 0.5f, ry = -18f, rz = 14f,
+                argb = skin.skinColor
+            )
+            val weaponParts = WeaponModels3D.partsFor(item)
+            if (weaponParts.isNotEmpty()) {
+                GLES30.glBindVertexArray(unitCubeVao)
+                for (part in weaponParts) {
+                    val (pr, pg, pb) = skin.rgb(part.argb)
+                    val factor = if (part.emissive) 1.0f else part.shade * lightScale
+                    Matrix.setIdentityM(modelMatrix, 0)
+                    Matrix.translateM(modelMatrix, 0, 0.48f + bobX, -0.34f - bobY - equipDip, -0.92f - swingPush)
+                    Matrix.rotateM(modelMatrix, 0, -20f + swingAngle, 1f, 0f, 0f)
+                    Matrix.rotateM(modelMatrix, 0, -24f, 0f, 1f, 0f)
+                    Matrix.rotateM(modelMatrix, 0, 22f, 0f, 0f, 1f)
+                    Matrix.translateM(modelMatrix, 0, part.ox, part.oy, part.oz)
+                    if (part.rx != 0f) Matrix.rotateM(modelMatrix, 0, part.rx, 1f, 0f, 0f)
+                    if (part.ry != 0f) Matrix.rotateM(modelMatrix, 0, part.ry, 0f, 1f, 0f)
+                    if (part.rz != 0f) Matrix.rotateM(modelMatrix, 0, part.rz, 0f, 0f, 1f)
+                    Matrix.scaleM(modelMatrix, 0, part.sx, part.sy, part.sz)
+                    Matrix.translateM(modelMatrix, 0, -0.5f, -0.5f, -0.5f)
+                    Matrix.multiplyMM(mvpMatrix, 0, fpProj, 0, modelMatrix, 0)
+                    GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+                    GLES30.glUniform4f(colorLoc, pr * factor, pg * factor, pb * factor, 1f)
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
+                }
+            } else {
+                // Food / Mineral held item
+                drawViewBox(
+                    tx = 0.52f, ty = -0.34f, tz = -0.90f,
+                    sx = 0.18f, sy = 0.14f, sz = 0.18f,
+                    rx = 18f + swingAngle, ry = -28f, rz = 10f,
+                    argb = item.swatchColor
+                )
+            }
+        } else {
+            // Bare voxel forearm + sleeve cuff matching player skin
+            drawViewBox(
+                tx = 0.62f, ty = -0.44f, tz = -0.94f,
+                sx = 0.18f, sy = 0.18f, sz = 0.46f,
+                rx = -24f + swingAngle, ry = -22f, rz = 16f,
+                argb = skin.skinColor
+            )
+            drawViewBox(
+                tx = 0.67f, ty = -0.52f, tz = -0.78f,
+                sx = 0.20f, sy = 0.20f, sz = 0.22f,
+                rx = -24f + swingAngle, ry = -22f, rz = 16f,
+                argb = skin.sleeveColor
+            )
+        }
         GLES30.glBindVertexArray(0)
     }
 
@@ -406,8 +872,9 @@ class VoxelRenderer(
             rotX: Float, rotZ: Float, pivotY: Float,
             r: Float, g: Float, b: Float, flash: Boolean
         ) {
+            val breath = sin(elapsedTime * 2.6f + cx * 0.7f) * 0.014f
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, cx, cy, cz)
+            Matrix.translateM(modelMatrix, 0, cx, cy + breath, cz)
             Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
             Matrix.translateM(modelMatrix, 0, ox, oy + pivotY, oz)
             if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, rotX, 1f, 0f, 0f)
@@ -520,6 +987,120 @@ class VoxelRenderer(
                     drawBox(c.x, c.y, c.z, yawDeg, 0.24f, 0f, -0.22f, 0.18f, 0.34f, 0.18f, swing, 0f, 0.34f, 0.30f, 0.34f, 0.31f, f)
                     drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.32f, 0f, 0.64f, 0.42f, 0.68f, 0f, 0f, 0f, 0.38f, 0.44f, 0.39f, f)
                     drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.70f, -0.10f, 0.42f, 0.20f, 0.42f, 0f, 0f, 0f, 0.28f, 0.56f, 0.48f, f)
+                }
+                CreatureSpecies.ASH_STALKER -> {
+                    // Volcanic basalt predator with glowing ember core & eyes
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.16f, 0f, 0.22f, 0.16f, 0.52f, 0.16f, swing, 0f, 0.52f, 0.19f, 0.16f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.16f, 0f, 0.22f, 0.16f, 0.52f, 0.16f, -swing, 0f, 0.52f, 0.19f, 0.16f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.16f, 0f, -0.22f, 0.16f, 0.52f, 0.16f, -swing, 0f, 0.52f, 0.19f, 0.16f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.16f, 0f, -0.22f, 0.16f, 0.52f, 0.16f, swing, 0f, 0.52f, 0.19f, 0.16f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.50f, 0f, 0.50f, 0.48f, 0.74f, 0f, 0f, 0f, 0.24f, 0.18f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.96f, -0.12f, 0.36f, 0.36f, 0.38f, 0f, 0f, 0f, 0.20f, 0.16f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.68f, 0f, 0.26f, 0.20f, 0.26f, 0f, 0f, 0f, 0.96f, 0.42f, 0.14f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.10f, 1.12f, -0.32f, 0.07f, 0.07f, 0.05f, 0f, 0f, 0f, 0.98f, 0.56f, 0.18f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.10f, 1.12f, -0.32f, 0.07f, 0.07f, 0.05f, 0f, 0f, 0f, 0.98f, 0.56f, 0.18f, false)
+                }
+                CreatureSpecies.VOID_DRIFTER -> {
+                    val hover = sin(elapsedTime * 3.5f + c.x) * 0.12f
+                    // Floating obsidian/violet astral entity
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.28f + hover, 0f, 0.34f, 0.68f, 0.34f, 0f, 0f, 0f, 0.18f, 0.14f, 0.28f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.28f, 0.46f + hover, 0f, 0.12f, 0.52f, 0.14f, -swing * 0.5f, 12f, 0.26f, 0.54f, 0.28f, 0.84f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.28f, 0.46f + hover, 0f, 0.12f, 0.52f, 0.14f, swing * 0.5f, -12f, 0.26f, 0.54f, 0.28f, 0.84f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.00f + hover, 0f, 0.34f, 0.34f, 0.34f, 0f, 0f, 0f, 0.22f, 0.18f, 0.36f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.14f + hover, -0.18f, 0.20f, 0.07f, 0.05f, 0f, 0f, 0f, 0.86f, 0.48f, 0.98f, false)
+                }
+                CreatureSpecies.TIDE_SERPENT -> {
+                    val wave1 = sin(elapsedTime * 6f + c.z) * 18f
+                    val wave2 = sin(elapsedTime * 6f + c.z + 1.2f) * 24f
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.24f, -0.28f, 0.32f, 0.28f, 0.40f, 0f, 0f, 0f, 0.14f, 0.44f, 0.48f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.24f, 0.12f, 0.26f, 0.24f, 0.42f, 0f, wave1, 0f, 0.18f, 0.56f, 0.58f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.24f, 0.52f, 0.16f, 0.18f, 0.38f, 0f, wave2, 0f, 0.28f, 0.78f, 0.76f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.42f, -0.26f, 0.06f, 0.16f, 0.22f, 0f, 0f, 0f, 0.38f, 0.90f, 0.86f, false)
+                }
+                CreatureSpecies.ELDERROOT -> {
+                    val armLift = if (c.isCharging) -78f else swing * 0.75f
+                    val pulse = if (c.isCharging || c.isPhase2) 1.0f else 0.78f
+                    // Heavy root legs
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.26f, 0f, 0f, 0.28f, 0.92f, 0.30f, swing * 0.7f, 0f, 0.92f, 0.34f, 0.24f, 0.15f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.26f, 0f, 0f, 0.28f, 0.92f, 0.30f, -swing * 0.7f, 0f, 0.92f, 0.34f, 0.24f, 0.15f, f)
+                    // Massive timber torso & moss shoulders
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.92f, 0f, 0.96f, 1.18f, 0.58f, 0f, 0f, 0f, 0.38f, 0.27f, 0.17f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.94f, 0f, 1.12f, 0.26f, 0.66f, 0f, 0f, 0f, 0.28f, 0.54f, 0.25f, f)
+                    // Glowing amber/emerald heart core
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.38f, -0.28f, 0.32f, 0.32f, 0.14f, 0f, 0f, 0f, 0.56f * pulse, 0.94f * pulse, 0.30f, false)
+                    // Long sweeping bough arms
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.66f, 1.02f, 0f, 0.26f, 1.06f, 0.28f, if (c.isCharging) armLift else -armLift, 0f, 0.96f, 0.32f, 0.23f, 0.14f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.66f, 1.02f, 0f, 0.26f, 1.06f, 0.28f, armLift, 0f, 0.96f, 0.32f, 0.23f, 0.14f, f)
+                    // Head, eyes, and branching stag antlers
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 2.14f, -0.04f, 0.52f, 0.48f, 0.48f, 0f, 0f, 0f, 0.36f, 0.26f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.12f, 2.38f, -0.29f, 0.09f, 0.08f, 0.04f, 0f, 0f, 0f, 0.96f, 0.78f, 0.22f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.12f, 2.38f, -0.29f, 0.09f, 0.08f, 0.04f, 0f, 0f, 0f, 0.96f, 0.78f, 0.22f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.34f, 2.52f, 0f, 0.12f, 0.44f, 0.12f, 0f, 22f, 0f, 0.46f, 0.34f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.34f, 2.52f, 0f, 0.12f, 0.44f, 0.12f, 0f, -22f, 0f, 0.46f, 0.34f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.48f, 2.80f, 0f, 0.26f, 0.20f, 0.26f, 0f, 0f, 0f, 0.34f, 0.62f, 0.26f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.48f, 2.80f, 0f, 0.26f, 0.20f, 0.26f, 0f, 0f, 0f, 0.34f, 0.62f, 0.26f, f)
+                }
+                CreatureSpecies.CINDER_TITAN -> {
+                    val armLift = if (c.isCharging) -85f else swing * 0.75f
+                    val glow = if (c.isCharging || c.isPhase2) 1.0f else 0.82f
+                    // Basalt armored legs
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.28f, 0f, 0f, 0.32f, 0.96f, 0.34f, swing * 0.65f, 0f, 0.96f, 0.18f, 0.15f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.28f, 0f, 0f, 0.32f, 0.96f, 0.34f, -swing * 0.65f, 0f, 0.96f, 0.18f, 0.15f, 0.16f, f)
+                    // Obsidian torso & glowing molten core
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.96f, 0f, 1.04f, 1.24f, 0.64f, 0f, 0f, 0f, 0.20f, 0.17f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.40f, -0.30f, 0.40f, 0.38f, 0.14f, 0f, 0f, 0f, 0.98f * glow, 0.45f * glow, 0.12f, false)
+                    // Jagged volcanic shoulder pauldrons
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.68f, 2.00f, 0f, 0.42f, 0.36f, 0.46f, 0f, 12f, 0f, 0.28f, 0.20f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.68f, 2.00f, 0f, 0.42f, 0.36f, 0.46f, 0f, -12f, 0f, 0.28f, 0.20f, 0.18f, f)
+                    // Heavy molten-fist arms
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.72f, 1.02f, 0f, 0.30f, 1.04f, 0.32f, if (c.isCharging) armLift else -armLift, 0f, 0.94f, 0.24f, 0.18f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.72f, 1.02f, 0f, 0.30f, 1.04f, 0.32f, armLift, 0f, 0.94f, 0.24f, 0.18f, 0.18f, f)
+                    // Horned furnace head
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 2.22f, -0.04f, 0.56f, 0.52f, 0.54f, 0f, 0f, 0f, 0.18f, 0.15f, 0.16f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 2.46f, -0.32f, 0.34f, 0.10f, 0.05f, 0f, 0f, 0f, 1.0f, 0.66f, 0.18f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.26f, 2.68f, 0f, 0.14f, 0.36f, 0.14f, 0f, 18f, 0f, 0.92f, 0.38f, 0.14f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.26f, 2.68f, 0f, 0.14f, 0.36f, 0.14f, 0f, -18f, 0f, 0.92f, 0.38f, 0.14f, f)
+                }
+                CreatureSpecies.TIDE_SOVEREIGN -> {
+                    val finSweep = if (c.isCharging) -45f else sin(elapsedTime * 5f) * 20f
+                    val tailWave = sin(elapsedTime * 5.5f + c.z) * 18f
+                    // Armored lower serpent body & undulating tail
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.16f, 0.36f, 0.52f, 0.42f, 0.66f, 0f, tailWave, 0f, 0.14f, 0.42f, 0.48f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.20f, 0.96f, 0.34f, 0.28f, 0.56f, 0f, -tailWave, 0f, 0.22f, 0.66f, 0.68f, f)
+                    // Sovereign chestplate & glowing abyssal jewel
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.54f, 0f, 0.84f, 0.96f, 0.58f, 0f, 0f, 0f, 0.16f, 0.48f, 0.54f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.96f, -0.28f, 0.28f, 0.28f, 0.12f, 0f, 0f, 0f, 0.34f, 0.96f, 0.92f, false)
+                    // Fin-blade arms
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.58f, 0.72f, 0f, 0.20f, 0.84f, 0.32f, finSweep, 14f, 0.72f, 0.24f, 0.72f, 0.74f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.58f, 0.72f, 0f, 0.20f, 0.84f, 0.32f, finSweep, -14f, 0.72f, 0.24f, 0.72f, 0.74f, f)
+                    // Head, eyes & golden-coral crown crest
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.54f, -0.06f, 0.50f, 0.48f, 0.52f, 0f, 0f, 0f, 0.18f, 0.56f, 0.60f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.12f, 1.78f, -0.33f, 0.10f, 0.08f, 0.04f, 0f, 0f, 0f, 0.56f, 0.98f, 0.94f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.12f, 1.78f, -0.33f, 0.10f, 0.08f, 0.04f, 0f, 0f, 0f, 0.56f, 0.98f, 0.94f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 2.02f, -0.04f, 0.56f, 0.22f, 0.16f, 0f, 0f, 0f, 0.88f, 0.68f, 0.26f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 2.18f, -0.04f, 0.14f, 0.28f, 0.14f, 0f, 0f, 0f, 0.38f, 0.95f, 0.90f, false)
+                }
+                CreatureSpecies.VOIDWING -> {
+                    val hover = sin(elapsedTime * 3.8f + c.x) * 0.20f
+                    val flap = sin(elapsedTime * if (c.isCharging || c.isPhase2) 9.5f else 6.5f) * 32f
+                    // Sleek obsidian-violet dragon torso
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.58f + hover, 0f, 0.68f, 0.66f, 1.12f, 0f, 0f, 0f, 0.17f, 0.12f, 0.26f, f)
+                    // Astral core
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.72f + hover, -0.54f, 0.32f, 0.28f, 0.12f, 0f, 0f, 0f, 0.88f, 0.42f, 1.0f, false)
+                    // Articulated Crystal Wings (left & right)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.78f, 1.02f + hover, 0.04f, 0.92f, 0.12f, 0.54f, 0f, flap, 0.10f, 0.36f, 0.20f, 0.56f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.78f, 1.02f + hover, 0.04f, 0.92f, 0.12f, 0.54f, 0f, -flap, 0.10f, 0.36f, 0.20f, 0.56f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -1.48f, 1.04f + hover, 0.12f, 0.72f, 0.08f, 0.38f, 0f, flap * 1.25f, 0.08f, 0.76f, 0.38f, 0.96f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 1.48f, 1.04f + hover, 0.12f, 0.72f, 0.08f, 0.38f, 0f, -flap * 1.25f, 0.08f, 0.76f, 0.38f, 0.96f, f)
+                    // Neck, Horned Dragon Head & Visor Eyes
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.18f + hover, -0.48f, 0.32f, 0.46f, 0.34f, -18f, 0f, 0f, 0.20f, 0.14f, 0.32f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.54f + hover, -0.72f, 0.46f, 0.40f, 0.58f, 0f, 0f, 0f, 0.18f, 0.13f, 0.30f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.72f + hover, -1.02f, 0.32f, 0.09f, 0.05f, 0f, 0f, 0f, 0.92f, 0.50f, 1.0f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 1.92f + hover, -0.60f, 0.10f, 0.32f, 0.12f, 18f, 14f, 0f, 0.80f, 0.44f, 0.98f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 1.92f + hover, -0.60f, 0.10f, 0.32f, 0.12f, 18f, -14f, 0f, 0.80f, 0.44f, 0.98f, false)
+                    // Segmented Tail
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.74f + hover, 0.78f, 0.24f, 0.22f, 0.52f, 8f, 0f, 0f, 0.22f, 0.16f, 0.36f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.78f + hover, 1.24f, 0.16f, 0.16f, 0.42f, 12f, 0f, 0f, 0.78f, 0.38f, 0.96f, false)
                 }
             }
         }

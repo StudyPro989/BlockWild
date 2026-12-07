@@ -33,21 +33,47 @@ class PlayerController(
         private set
     var isInWater: Boolean = false
         private set
+    var isInMagma: Boolean = false
+        private set
+    var isSneaking: Boolean = false
+        private set
+    var isSprinting: Boolean = false
+        private set
     var isFlying: Boolean = false
     var isThirdPerson: Boolean = false
     var walkPhase: Float = 0f
+        private set
+    var landingDip: Float = 0f
+        private set
+    var dynamicFovOffset: Float = 0f
         private set
 
     private var fallPeakY: Float = y
     private var hungerDrainTimer: Float = 0f
     private var regenTimer: Float = 0f
+    private var magmaBurnTimer: Float = 0f
+    private var prevWalkStepIndex: Int = 0
+    private var pendingFootstep: Boolean = false
+
+    fun consumeFootstep(): Boolean {
+        val had = pendingFootstep
+        pendingFootstep = false
+        return had
+    }
 
     fun addLookDelta(dYaw: Float, dPitch: Float) {
         yawRad = ((yawRad + dYaw) % (2f * PI.toFloat()))
         pitchRad = (pitchRad + dPitch).coerceIn(-1.48f, 1.48f)
     }
 
-    fun eyeY(sneaking: Boolean): Float = y + if (sneaking && !isFlying) 1.32f else 1.60f
+    fun eyeY(sneaking: Boolean): Float {
+        val base = y + if (sneaking && !isFlying) 1.32f else 1.60f
+        val bobY = if (!isThirdPerson && !isFlying && (isGrounded || isInWater)) {
+            val speedFactor = (sqrt(vx * vx + vz * vz) / 4.8f).coerceIn(0f, 1.2f)
+            abs(sin(walkPhase)) * 0.055f * speedFactor
+        } else 0f
+        return base + bobY - landingDip
+    }
 
     fun lookDirection(): Triple<Float, Float, Float> {
         val cp = cos(pitchRad)
@@ -114,8 +140,11 @@ class PlayerController(
         val normZ = if (mag > 1f) rawMoveZ / mag else rawMoveZ
 
         isInWater = checkInWater(getBlock)
+        isInMagma = checkInMagma(getBlock)
         val sneaking = input.sneakHeld && !isFlying
         val sprinting = mag > 0.85f && !sneaking && (mode == GameMode.CREATIVE || hunger > 6)
+        isSneaking = sneaking
+        isSprinting = sprinting
 
         val moveSpeed = when {
             isFlying -> if (sprinting) 13.5f else 9.5f
@@ -178,6 +207,7 @@ class PlayerController(
         }
 
         // Resolve Y axis
+        val wasGrounded = isGrounded
         val prevY = y
         y += vy * dt
         if (collidesWithWorld(x, y, z, getBlock)) {
@@ -185,6 +215,11 @@ class PlayerController(
                 // Landed on top of a block
                 val landY = floor(prevY + 0.001f)
                 y = if (!collidesWithWorld(x, landY, z, getBlock)) landY else prevY
+                if (!wasGrounded && !isFlying && vy < -4.0f) {
+                    val impact = ((-vy - 4.0f) * 0.015f).coerceIn(0.03f, 0.22f)
+                    landingDip = maxOf(landingDip, impact)
+                    pendingFootstep = true
+                }
                 if (mode == GameMode.SURVIVAL && !isInWater && !isFlying && difficulty != Difficulty.PEACEFUL) {
                     val fallDist = fallPeakY - y
                     if (fallDist > 3.6f) {
@@ -203,21 +238,48 @@ class PlayerController(
             if (y > fallPeakY) fallPeakY = y
         }
 
-        // Walk phase animation for 3rd person avatar
+        if (landingDip > 0f) {
+            landingDip = (landingDip - dt * 1.45f).coerceAtLeast(0f)
+        }
+
+        // Walk phase animation & footstep cadence
         val horizSpeed = sqrt(vx * vx + vz * vz)
         if (horizSpeed > 0.25f && (isGrounded || isInWater)) {
             walkPhase += horizSpeed * dt * 2.1f
+            val stepIdx = floor(walkPhase / PI.toFloat()).toInt()
+            if (stepIdx != prevWalkStepIndex) {
+                prevWalkStepIndex = stepIdx
+                pendingFootstep = true
+            }
         }
 
-        // Survival hunger & gentle health regeneration
+        val targetFovBoost = when {
+            isInWater -> -3.8f
+            isFlying && horizSpeed > 5f -> 6.0f
+            sprinting && horizSpeed > 3.8f -> 4.8f
+            else -> 0f
+        }
+        dynamicFovOffset += (targetFovBoost - dynamicFovOffset) * (7.5f * dt).coerceAtMost(1f)
+
+        // Survival hunger, magma burn & gentle health regeneration
         if (mode == GameMode.SURVIVAL) {
+            if (isInMagma && difficulty != Difficulty.PEACEFUL) {
+                magmaBurnTimer += dt
+                if (magmaBurnTimer >= 0.65f) {
+                    magmaBurnTimer = 0f
+                    val burnDmg = (3f * difficulty.damageMultiplier).toInt().coerceAtLeast(2)
+                    health = (health - burnDmg).coerceAtLeast(0)
+                }
+            } else {
+                magmaBurnTimer = 0f
+            }
             val activityDrain = if (sprinting) 0.16f else if (horizSpeed > 0.3f) 0.05f else 0.015f
             hungerDrainTimer += activityDrain * dt
             if (hungerDrainTimer >= 8f && difficulty != Difficulty.PEACEFUL) {
                 hungerDrainTimer = 0f
                 if (hunger > 0) hunger = (hunger - 1).coerceAtLeast(0)
             }
-            if (hunger >= 14 && health in 1..19) {
+            if (!isInMagma && hunger >= 14 && health in 1..19) {
                 regenTimer += dt
                 if (regenTimer >= 4f) {
                     regenTimer = 0f
@@ -227,6 +289,7 @@ class PlayerController(
         } else {
             health = 20
             hunger = 20
+            magmaBurnTimer = 0f
         }
 
         // Void safety / death check
@@ -245,7 +308,16 @@ class PlayerController(
         val bz = floor(z).toInt()
         val feet = getBlock(bx, floor(y + 0.25f).toInt(), bz)
         val waist = getBlock(bx, floor(y + 0.95f).toInt(), bz)
-        return feet.isLiquid || waist.isLiquid
+        return feet == BlockType.WATER || waist == BlockType.WATER
+    }
+
+    private fun checkInMagma(getBlock: (Int, Int, Int) -> BlockType): Boolean {
+        val bx = floor(x).toInt()
+        val bz = floor(z).toInt()
+        val feet = getBlock(bx, floor(y + 0.1f).toInt(), bz)
+        val below = getBlock(bx, floor(y - 0.15f).toInt(), bz)
+        val waist = getBlock(bx, floor(y + 0.85f).toInt(), bz)
+        return feet == BlockType.MAGMA || below == BlockType.MAGMA || waist == BlockType.MAGMA
     }
 
     private fun hasSupportBelow(px: Float, py: Float, pz: Float, getBlock: (Int, Int, Int) -> BlockType): Boolean {

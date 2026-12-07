@@ -24,7 +24,7 @@ class ChunkMeshData(
  * 11:    emissive (0.0..1.0)
  */
 object ChunkMesher {
-    private const val ATLAS_GRID = 8f
+    private const val ATLAS_GRID = 16f
 
     private class MeshBuilder {
         var verts = FloatArray(4096)
@@ -246,13 +246,13 @@ object ChunkMesher {
                         val ao3 = aoValue(aoPacked and 3)
 
                         val tile = block.tileForFace(face)
-                        val tileU = (tile % 8) / ATLAS_GRID
-                        val tileV = (tile / 8) / ATLAS_GRID
+                        val tileU = (tile % 16) / ATLAS_GRID
+                        val tileV = (tile / 16) / ATLAS_GRID
 
                         val target = if (block.isTranslucentPass) translucent else opaque
 
                         val slicePos = d + (if (dir > 0) 1f else 0f)
-                        val waterDrop = if (block == BlockType.WATER && face == 0) -0.12f else 0f
+                        val waterDrop = if (block.isLiquid && face == 0) -0.12f else 0f
 
                         emitGreedyQuad(
                             builder = target,

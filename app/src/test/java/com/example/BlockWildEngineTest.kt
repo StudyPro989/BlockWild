@@ -2,6 +2,9 @@ package com.example
 
 import com.example.engine.block.BlockType
 import com.example.engine.block.ItemType
+import com.example.engine.crafting.ChestSession
+import com.example.engine.crafting.ChestSlotRef
+import com.example.engine.crafting.ChestState
 import com.example.engine.crafting.FurnaceState
 import com.example.engine.crafting.RecipeDatabase
 import com.example.engine.creature.CreatureAiState
@@ -14,12 +17,14 @@ import com.example.engine.player.InputSnapshot
 import com.example.engine.player.ItemStack
 import com.example.engine.player.PlayerController
 import com.example.engine.player.PlayerInventory
+import com.example.engine.player.PlayerSkin
 import com.example.engine.player.VoxelRaycast
 import com.example.engine.world.ChunkCoord
 import com.example.engine.world.ChunkData
 import com.example.engine.world.ChunkMesher
 import com.example.engine.world.StructureGenerator
 import com.example.engine.world.SurfaceBiome
+import com.example.engine.world.WorldDimension
 import com.example.engine.world.WorldGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -240,5 +245,508 @@ class BlockWildEngineTest {
         assertTrue(inv.addItem(offer.rewardItemId, offer.rewardCount))
         assertEquals(0, inv.countItem(offer.costItemId))
         assertEquals(offer.rewardCount, inv.countItem(offer.rewardItemId))
+    }
+
+    @Test
+    fun `2x2 and 3x3 shaped mirrored and shapeless crafting recipes match accurately`() {
+        val planks = ItemStack(BlockType.PLANKS.id.toInt(), 1)
+        val stick = ItemStack(ItemType.STICK.id, 1)
+        val log = ItemStack(BlockType.OAK_LOG.id.toInt(), 1)
+
+        // 2x2: single oak log anywhere -> planks_oak
+        val logGrid = listOf(null, null, null, log)
+        assertEquals("planks_oak", RecipeDatabase.findMatchingRecipe(logGrid, 2)?.id)
+
+        // 2x2: vertical planks -> sticks; horizontal planks -> thatch_roof
+        val stickGrid = listOf(null, planks, null, planks)
+        assertEquals("sticks", RecipeDatabase.findMatchingRecipe(stickGrid, 2)?.id)
+        val thatchGrid = listOf(planks, planks, null, null)
+        assertEquals("thatch_roof", RecipeDatabase.findMatchingRecipe(thatchGrid, 2)?.id)
+
+        // 2x2: 4 planks -> workbench
+        val benchGrid = listOf(planks, planks, planks, planks)
+        assertEquals("workbench", RecipeDatabase.findMatchingRecipe(benchGrid, 2)?.id)
+
+        // 3x3: wood pickaxe
+        val pickGrid = listOf(
+            planks, planks, planks,
+            null, stick, null,
+            null, stick, null
+        )
+        assertEquals("wood_pickaxe", RecipeDatabase.findMatchingRecipe(pickGrid, 3)?.id)
+
+        // 3x3: mirrored wood axe (left-facing vs right-facing)
+        val axeNormal = listOf(
+            planks, planks, null,
+            planks, stick, null,
+            null, stick, null
+        )
+        val axeMirrored = listOf(
+            null, planks, planks,
+            null, stick, planks,
+            null, stick, null
+        )
+        assertEquals("wood_axe", RecipeDatabase.findMatchingRecipe(axeNormal, 3)?.id)
+        assertEquals("wood_axe", RecipeDatabase.findMatchingRecipe(axeMirrored, 3)?.id)
+    }
+
+    @Test
+    fun `crafting session handles split pickup, single placement, recipe autofill, and close return`() {
+        val inv = PlayerInventory()
+        inv.setSlot(0, ItemStack(BlockType.PLANKS.id.toInt(), 8))
+
+        val session = com.example.engine.crafting.CraftingSession(inv, gridWidth = 2)
+        // Long press hotbar slot 0 -> splits half (4 on cursor, 4 in slot)
+        session.longPressSlot(com.example.engine.crafting.SlotRef.Inventory(0))
+        assertEquals(4, session.cursorStack?.count)
+        assertEquals(4, inv.getSlot(0)?.count)
+
+        // Enable +1 mode and spread 4 planks into 2x2 grid to form Workbench
+        session.placeOneMode = true
+        for (idx in 0..3) {
+            session.tapSlot(com.example.engine.crafting.SlotRef.CraftGrid(idx))
+        }
+        assertEquals(null, session.cursorStack)
+        assertEquals("workbench", session.currentMatch()?.id)
+
+        // Take crafted workbench onto cursor, then close -> returns workbench to inventory
+        assertTrue(session.tapOutput())
+        assertEquals(BlockType.CRAFTING_WORKBENCH.id.toInt(), session.cursorStack?.itemId)
+        session.close()
+        assertEquals(null, session.cursorStack)
+        assertEquals(1, inv.countItem(BlockType.CRAFTING_WORKBENCH.id.toInt()))
+        assertEquals(4, inv.countItem(BlockType.PLANKS.id.toInt()))
+    }
+
+    @Test
+    fun `phase 4 dimension generators produce unique terrain and safe return portals`() {
+        val ashen = WorldGenerator(54321L, WorldDimension.ASHEN_DEPTHS)
+        val voidDim = WorldGenerator(54321L, WorldDimension.VOID_EXPANSE)
+        val drowned = WorldGenerator(54321L, WorldDimension.DROWNED_KINGDOM)
+
+        val ashenChunk = ChunkData(ChunkCoord(0, 0))
+        val voidChunk = ChunkData(ChunkCoord(0, 0))
+        val drownedChunk = ChunkData(ChunkCoord(0, 0))
+
+        ashen.generateChunk(ashenChunk)
+        voidDim.generateChunk(voidChunk)
+        drowned.generateChunk(drownedChunk)
+
+        // Return portals are placed at (10, spawnPadY + 1, 8) -> i.e. (10, safeY, 8)
+        assertEquals(BlockType.RETURN_PORTAL.id, ashenChunk.getBlock(10, ashen.findSafeSpawnY(8, 8), 8))
+        assertEquals(BlockType.RETURN_PORTAL.id, voidChunk.getBlock(10, voidDim.findSafeSpawnY(8, 8), 8))
+        assertEquals(BlockType.RETURN_PORTAL.id, drownedChunk.getBlock(10, drowned.findSafeSpawnY(8, 8), 8))
+
+        // Verify signature blocks in each dimension
+        var hasBasalt = false
+        var hasVoidStone = false
+        var hasAbyssal = false
+        for (i in ashenChunk.blocks.indices) {
+            if (ashenChunk.blocks[i] == BlockType.BASALT.id) hasBasalt = true
+            if (voidChunk.blocks[i] == BlockType.VOID_STONE.id) hasVoidStone = true
+            if (drownedChunk.blocks[i] == BlockType.ABYSSAL_STONE.id) hasAbyssal = true
+        }
+        assertTrue(hasBasalt)
+        assertTrue(hasVoidStone)
+        assertTrue(hasAbyssal)
+    }
+
+    @Test
+    fun `phase 4 portal recipes, cinder smelting, and void blade crafting match`() {
+        val inv = PlayerInventory()
+        inv.addItem(BlockType.STONE_BRICKS.id.toInt(), 4)
+        inv.addItem(ItemType.AMBER_SHARD.id, 2)
+        inv.addItem(ItemType.COAL.id, 2)
+        inv.addItem(BlockType.LANTERN.id.toInt(), 1)
+
+        val ashenPortalRecipe = RecipeDatabase.craftingRecipes.first { it.id == "ashen_portal" }
+        assertTrue(RecipeDatabase.craft(ashenPortalRecipe, inv))
+        assertEquals(1, inv.countItem(BlockType.ASHEN_PORTAL.id.toInt()))
+
+        val furnace = FurnaceState(
+            input = ItemStack(BlockType.CINDER_ORE.id.toInt(), 1),
+            fuel = ItemStack(ItemType.COAL.id, 1)
+        )
+        repeat(60) { furnace.tick(0.1f) }
+        assertEquals(ItemType.CINDER_INGOT.id, furnace.output?.itemId)
+
+        val voidShard = ItemStack(ItemType.VOID_SHARD.id, 1)
+        val stick = ItemStack(ItemType.STICK.id, 1)
+        val voidBladeGrid = listOf(
+            null, voidShard, null,
+            null, voidShard, null,
+            null, stick, null
+        )
+        assertEquals("void_blade", RecipeDatabase.findMatchingRecipe(voidBladeGrid, 3)?.id)
+    }
+
+    @Test
+    fun `player skins resolve by id and provide valid normalized rgb palettes`() {
+        assertEquals(6, PlayerSkin.entries.size)
+        assertEquals(PlayerSkin.VOID_WANDERER, PlayerSkin.fromId("void_wanderer"))
+        assertEquals(PlayerSkin.RANGER, PlayerSkin.fromId("unknown_id"))
+
+        for (skin in PlayerSkin.entries) {
+            val (r, g, b) = skin.rgb(skin.tunicColor)
+            assertTrue(r in 0f..1f)
+            assertTrue(g in 0f..1f)
+            assertTrue(b in 0f..1f)
+        }
+    }
+
+    @Test
+    fun `chest session handles half split, shift quick move, quick stack, sort, and close`() {
+        val chest = ChestState()
+        chest.slots[0] = ItemStack(BlockType.PLANKS.id.toInt(), 10)
+        chest.slots[2] = ItemStack(BlockType.STONE.id.toInt(), 4)
+        chest.slots[3] = ItemStack(BlockType.PLANKS.id.toInt(), 6)
+
+        val inv = PlayerInventory()
+        inv.setSlot(8, ItemStack(BlockType.PLANKS.id.toInt(), 12)) // in pack
+        inv.setSlot(9, ItemStack(ItemType.COAL.id, 5)) // in pack
+
+        val session = ChestSession(chest, inv)
+        // Quick-stack planks from pack into chest (already has planks)
+        val movedTypes = session.quickStackFromPack()
+        assertEquals(1, movedTypes)
+        assertEquals(null, inv.getSlot(8))
+        assertEquals(28, chest.slots.filterNotNull().filter { it.itemId == BlockType.PLANKS.id.toInt() }.sumOf { it.count })
+
+        // Sort chest -> merges partial planks stacks and packs slots cleanly
+        session.sortChest()
+        assertEquals(2, chest.slots.count { it != null })
+
+        // Half-split from chest slot 0
+        session.longPressSlot(ChestSlotRef.Chest(0))
+        assertNotNull(session.cursorStack)
+        val cursorCount = session.cursorStack!!.count
+        assertTrue(cursorCount > 0)
+
+        // Shift quick-move coal from pack slot 9 into chest
+        session.quickMoveMode = true
+        session.tapSlot(ChestSlotRef.Inventory(9))
+        assertEquals(null, inv.getSlot(9))
+        assertEquals(5, chest.slots.filterNotNull().first { it.itemId == ItemType.COAL.id }.count)
+
+        // Close returns held cursor item back to inventory
+        session.close()
+        assertEquals(null, session.cursorStack)
+        assertEquals(cursorCount, inv.countItem(BlockType.STONE.id.toInt()) + inv.countItem(BlockType.PLANKS.id.toInt()))
+    }
+
+    @Test
+    fun `phase 5 bosses summon, raycast, enrage at half health, telegraph specials, and drop trophies`() {
+        val manager = CreatureManager(31415L)
+        val boss = manager.summonBoss(
+            species = CreatureSpecies.ELDERROOT,
+            x = 12.5f,
+            y = 40f,
+            z = 8.5f
+        )
+
+        val hud = manager.activeBossNear(playerX = 12.5f, playerY = 40f, playerZ = 14.5f)
+        assertNotNull(hud)
+        assertEquals("Elderroot", hud!!.name)
+        assertEquals(140, hud.maxHealth)
+        assertFalse(hud.isEnraged)
+
+        // Multi-height boss raycast should hit upper boss torso (y + ~2.4)
+        val hitUpper = manager.raycastCreature(
+            ox = 12.5f,
+            oy = 42.3f,
+            oz = 13.0f,
+            dx = 0f,
+            dy = 0f,
+            dz = -1f,
+            maxDist = 8f
+        )
+        assertEquals(boss.id, hitUpper?.id)
+
+        // Drop boss to <= 50% HP -> enters Phase 2 enraged state
+        manager.damageCreature(boss, damage = 75, attackerX = 12.5f, attackerZ = 14.5f)
+        assertTrue(boss.isPhase2)
+        val enragedHud = manager.activeBossNear(playerX = 12.5f, playerY = 40f, playerZ = 14.5f)
+        assertTrue(enragedHud!!.isEnraged)
+
+        // Step AI across special cooldown + charge windup on flat stone floor to trigger special telegraph & unleash
+        val flatFloor: (Int, Int, Int) -> BlockType = { _, by, _ ->
+            if (by < 40) BlockType.STONE else BlockType.AIR
+        }
+        val bossEvents = mutableListOf<String>()
+        var damageTaken = 0
+        repeat(120) {
+            manager.update(
+                dt = 0.05f,
+                playerX = 12.5f,
+                playerY = 40f,
+                playerZ = 11.2f,
+                isNight = false,
+                difficulty = Difficulty.STANDARD,
+                isSurvival = true,
+                maxCreatures = 12,
+                dimension = WorldDimension.OVERLAND,
+                biomeAt = { _, _ -> SurfaceBiome.FOREST },
+                nearestVillage = { _, _ -> null },
+                getBlock = flatFloor,
+                onPlayerAttacked = { dmg, _, _, _ -> damageTaken += dmg },
+                onBossEvent = { msg -> bossEvents.add(msg) }
+            )
+        }
+        assertTrue(bossEvents.any { it.contains("channels") })
+        assertTrue(bossEvents.any { it.contains("unleashes") })
+        assertTrue(damageTaken > 0)
+
+        // Defeat all 4 bosses and verify signature trophy drops
+        val elderDrops = manager.damageCreature(boss, damage = 100, attackerX = 12.5f, attackerZ = 14.5f)
+        assertTrue(elderDrops.any { it.itemId == ItemType.ELDER_HEART.id && it.count == 1 })
+
+        val titan = manager.summonBoss(CreatureSpecies.CINDER_TITAN, 0f, 40f, 0f)
+        val titanDrops = manager.damageCreature(titan, damage = 500, attackerX = 2f, attackerZ = 0f)
+        assertTrue(titanDrops.any { it.itemId == ItemType.TITAN_EMBER.id && it.count == 1 })
+
+        val tide = manager.summonBoss(CreatureSpecies.TIDE_SOVEREIGN, 0f, 40f, 0f)
+        val tideDrops = manager.damageCreature(tide, damage = 500, attackerX = 2f, attackerZ = 0f)
+        assertTrue(tideDrops.any { it.itemId == ItemType.ABYSSAL_CREST.id && it.count == 1 })
+
+        val voidwing = manager.summonBoss(CreatureSpecies.VOIDWING, 0f, 50f, 0f)
+        val voidDrops = manager.damageCreature(voidwing, damage = 500, attackerX = 2f, attackerZ = 0f)
+        assertTrue(voidDrops.any { it.itemId == ItemType.VOID_CROWN.id && it.count == 1 })
+    }
+
+    @Test
+    fun `phase 5 boss altar and legendary relic recipes match and craft cleanly`() {
+        val inv = PlayerInventory()
+        inv.addItem(BlockType.PINE_LOG.id.toInt(), 4)
+        inv.addItem(BlockType.STONE_BRICKS.id.toInt(), 4)
+        inv.addItem(ItemType.AMBER_SHARD.id, 1)
+
+        val elderAltarRecipe = RecipeDatabase.craftingRecipes.first { it.id == "elder_altar" }
+        assertTrue(RecipeDatabase.canCraft(elderAltarRecipe, inv))
+        assertTrue(RecipeDatabase.craft(elderAltarRecipe, inv))
+        assertEquals(1, inv.countItem(BlockType.ELDER_ALTAR.id.toInt()))
+
+        // Verify 3x3 pattern matching for Cinder Altar and Legendary Voidwing Blade
+        val basalt = ItemStack(BlockType.BASALT.id.toInt(), 1)
+        val cinder = ItemStack(ItemType.CINDER_INGOT.id, 1)
+        val coal = ItemStack(ItemType.COAL.id, 1)
+        val cinderAltarGrid = listOf(
+            basalt, cinder, basalt,
+            cinder, coal, cinder,
+            basalt, cinder, basalt
+        )
+        assertEquals("cinder_altar", RecipeDatabase.findMatchingRecipe(cinderAltarGrid, 3)?.id)
+
+        val voidShard = ItemStack(ItemType.VOID_SHARD.id, 1)
+        val voidCrown = ItemStack(ItemType.VOID_CROWN.id, 1)
+        val stick = ItemStack(ItemType.STICK.id, 1)
+        val voidwingEdgeGrid = listOf(
+            null, voidShard, null,
+            null, voidCrown, null,
+            null, stick, null
+        )
+        assertEquals("voidwing_edge", RecipeDatabase.findMatchingRecipe(voidwingEdgeGrid, 3)?.id)
+    }
+
+    @Test
+    fun `phase 6 procedural audio synthesizer produces valid non-silent PCM waveforms`() {
+        for (effect in com.example.engine.audio.SoundEffect.entries) {
+            val samples = com.example.engine.audio.SoundSynth.synthesizeSfx(effect)
+            assertTrue("Expected non-empty PCM for $effect", samples.size > 100)
+            assertTrue("Expected audible energy for $effect", samples.any { kotlin.math.abs(it.toInt()) > 150 })
+        }
+
+        val ambientBuf = ShortArray(2048)
+        val nextPhase = com.example.engine.audio.SoundSynth.fillAmbientChunk(
+            out = ambientBuf,
+            phaseSeconds = 1.2,
+            dimension = WorldDimension.OVERLAND,
+            rainIntensity = 0.8f,
+            isBossActive = true,
+            isInWater = false,
+            rng = kotlin.random.Random(42L)
+        )
+        assertTrue(nextPhase > 1.2)
+        assertTrue(ambientBuf.any { kotlin.math.abs(it.toInt()) > 50 })
+    }
+
+    @Test
+    fun `phase 6 weather engine adapts per biome and dimension, emits lightning and particles`() {
+        val weather = com.example.engine.world.WeatherEngine(999L)
+        weather.forceWeather(com.example.engine.world.WeatherType.STORM, durationSeconds = 40f)
+
+        // Desert stays clear even if storm active
+        weather.update(dt = 0.5f, enabled = true, dimension = WorldDimension.OVERLAND, biome = SurfaceBiome.DESERT)
+        assertEquals(com.example.engine.world.WeatherType.CLEAR, weather.currentWeather)
+
+        // Snow mountains convert rain/storm to snowfall
+        weather.update(dt = 1.0f, enabled = true, dimension = WorldDimension.OVERLAND, biome = SurfaceBiome.SNOW_MOUNTAINS)
+        assertEquals(com.example.engine.world.WeatherType.SNOW, weather.currentWeather)
+        assertTrue(weather.intensity > 0.2f)
+
+        // Temperate forest triggers storm & lightning callback
+        var thunderFired = false
+        repeat(40) {
+            weather.update(
+                dt = 0.5f,
+                enabled = true,
+                dimension = WorldDimension.OVERLAND,
+                biome = SurfaceBiome.FOREST,
+                onLightningStrike = { thunderFired = true }
+            )
+        }
+        assertEquals(com.example.engine.world.WeatherType.STORM, weather.currentWeather)
+        assertTrue(thunderFired)
+
+        // Dimensions override weather appropriately
+        weather.update(dt = 0.5f, enabled = true, dimension = WorldDimension.ASHEN_DEPTHS, biome = SurfaceBiome.FOREST)
+        assertEquals(com.example.engine.world.WeatherType.ASH_FALL, weather.currentWeather)
+
+        weather.update(dt = 0.5f, enabled = true, dimension = WorldDimension.VOID_EXPANSE, biome = SurfaceBiome.FOREST)
+        assertEquals(com.example.engine.world.WeatherType.VOID_SPORES, weather.currentWeather)
+
+        weather.update(dt = 0.5f, enabled = true, dimension = WorldDimension.DROWNED_KINGDOM, biome = SurfaceBiome.FOREST)
+        assertEquals(com.example.engine.world.WeatherType.ABYSSAL_BUBBLES, weather.currentWeather)
+
+        // Block break particles spawn and fade out smoothly
+        weather.emitBlockBreak(4, 20, 4, BlockType.STONE, count = 10)
+        assertEquals(10, weather.snapshotParticles().size)
+        repeat(30) {
+            weather.update(dt = 0.05f, enabled = false, dimension = WorldDimension.OVERLAND, biome = SurfaceBiome.FOREST)
+        }
+        assertEquals(0, weather.snapshotParticles().size)
+    }
+
+    @Test
+    fun `phase 6 player controller triggers footsteps, landing dip, and sprint fov boost`() {
+        val player = PlayerController(x = 5.5f, y = 24f, z = 5.5f, yawRad = 0f)
+        val floorBlock: (Int, Int, Int) -> BlockType = { _, by, _ ->
+            if (by < 20) BlockType.STONE else BlockType.AIR
+        }
+
+        // Fall from height -> triggers landing dip + footstep
+        repeat(45) {
+            player.stepPhysics(
+                dt = 0.02f,
+                input = InputSnapshot(),
+                mode = GameMode.SURVIVAL,
+                difficulty = Difficulty.STANDARD,
+                getBlock = floorBlock,
+                onRespawn = {}
+            )
+        }
+        assertTrue(player.isGrounded)
+        assertTrue(player.consumeFootstep())
+
+        // Sprinting forward triggers FOV boost and walk step cadence
+        repeat(30) {
+            player.stepPhysics(
+                dt = 0.02f,
+                input = InputSnapshot(moveForward = 1f),
+                mode = GameMode.SURVIVAL,
+                difficulty = Difficulty.STANDARD,
+                getBlock = floorBlock,
+                onRespawn = {}
+            )
+        }
+        assertTrue(player.isSprinting)
+        assertTrue(player.dynamicFovOffset > 1.0f)
+        assertTrue(player.consumeFootstep())
+    }
+
+    @Test
+    fun `every weapon and tool has a unique multi-part 3d model and 16x16 sprite image`() {
+        val gearItems = ItemType.entries.filter {
+            it.kind == com.example.engine.block.ItemKind.WEAPON || it.kind == com.example.engine.block.ItemKind.TOOL
+        }
+        assertTrue(gearItems.size >= 14)
+
+        val seenModelSignatures = mutableSetOf<String>()
+        val seenSpritePixels = mutableSetOf<Int>()
+
+        for (item in gearItems) {
+            val parts = com.example.engine.render.WeaponModels3D.partsFor(item)
+            assertTrue("Expected multi-part 3D model (>= 6 parts) for $item", parts.size >= 6)
+            val modelSignature = parts.joinToString("|") {
+                "${it.ox},${it.oy},${it.sx},${it.sy},${it.argb}"
+            }
+            assertTrue("Duplicate 3D model for $item", seenModelSignatures.add(modelSignature))
+
+            val spec = com.example.ui.components.WeaponSpriteImages.specFor(item)
+            assertTrue("Missing sprite spec for $item", spec != null)
+            assertEquals("Expected 16 rows for $item", 16, spec!!.rows.size)
+            for (row in spec.rows) {
+                assertEquals("Expected 16 columns in row '$row' for $item", 16, row.length)
+                for (ch in row) {
+                    if (ch != '.') {
+                        assertTrue("Missing palette entry '$ch' for $item", spec.palette.containsKey(ch))
+                    }
+                }
+            }
+            val pixels = spec.toArgbPixels()
+            assertTrue("Expected opaque pixels in sprite for $item", pixels.count { it != 0 } >= 32)
+            assertTrue("Duplicate sprite pixels for $item", seenSpritePixels.add(pixels.contentHashCode()))
+        }
+    }
+
+    @Test
+    fun `gamepad input handler applies stick deadzone and maps console buttons and triggers`() {
+        assertEquals(0f, com.example.engine.player.GamepadInputHandler.applyDeadzone(0.10f), 0.001f)
+        assertEquals(0f, com.example.engine.player.GamepadInputHandler.applyDeadzone(-0.15f), 0.001f)
+        assertEquals(1f, com.example.engine.player.GamepadInputHandler.applyDeadzone(1.0f), 0.001f)
+        assertTrue(com.example.engine.player.GamepadInputHandler.applyDeadzone(0.58f) > 0.4f)
+
+        val handler = com.example.engine.player.GamepadInputHandler()
+        var jumped = false
+        var breaking = false
+        var primaryTaps = 0
+        var sneaks = 0
+        var hotbarDeltaSum = 0
+        var invOpened = 0
+        var craftOpened = 0
+        var pauses = 0
+
+        val actions = object : com.example.engine.player.ConsoleControllerActions {
+            override fun onPrimaryActionTap() { primaryTaps++ }
+            override fun onJumpChanged(held: Boolean) { jumped = held }
+            override fun onBreakChanged(held: Boolean) { breaking = held }
+            override fun onSneakToggle() { sneaks++ }
+            override fun onHotbarStep(delta: Int) { hotbarDeltaSum += delta }
+            override fun onHotbarSelect(slot: Int) {}
+            override fun onOpenInventory() { invOpened++ }
+            override fun onOpenCrafting() { craftOpened++ }
+            override fun onToggleCamera() {}
+            override fun onToggleFlight() {}
+            override fun onPauseOrBack() { pauses++ }
+        }
+
+        // Gameplay active: A jump, B sneak, LB/RB hotbar, X craft, Y inventory, Start pause
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_A, true, 0, true, actions))
+        assertTrue(jumped)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_A, false, 0, true, actions))
+        assertTrue(!jumped)
+
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_B, true, 0, true, actions))
+        assertEquals(1, sneaks)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_R1, true, 0, true, actions))
+        assertEquals(1, hotbarDeltaSum)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_L1, true, 0, true, actions))
+        assertEquals(0, hotbarDeltaSum)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_X, true, 0, true, actions))
+        assertEquals(1, craftOpened)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_Y, true, 0, true, actions))
+        assertEquals(1, invOpened)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_START, true, 0, true, actions))
+        assertEquals(1, pauses)
+
+        // When in menus (isGameplayActive = false), B acts as Back/Close while D-pad is left to Compose focus navigation
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_B, true, 0, false, actions))
+        assertEquals(2, pauses)
+        assertTrue(!handler.handleKeyCode(android.view.KeyEvent.KEYCODE_DPAD_RIGHT, true, 0, false, actions))
+
+        // Digital triggers fallback
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_L2, true, 0, true, actions))
+        assertTrue(breaking)
+        assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_R2, true, 0, true, actions))
+        assertEquals(1, primaryTaps)
     }
 }

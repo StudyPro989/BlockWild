@@ -1,6 +1,8 @@
 package com.example
 
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +15,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.engine.player.PlayerSkin
 import com.example.ui.BlockWildViewModel
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.CreateWorldScreen
@@ -31,7 +34,28 @@ private object Routes {
     const val PLAY = "play"
 }
 
+interface GameplayControllerListener {
+    fun onGamepadKeyEvent(event: KeyEvent): Boolean
+    fun onGamepadMotionEvent(event: MotionEvent): Boolean
+}
+
 class MainActivity : ComponentActivity() {
+    private var activeGameplayListener: GameplayControllerListener? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (activeGameplayListener?.onGamepadKeyEvent(event) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (activeGameplayListener?.onGamepadMotionEvent(ev) == true) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -59,6 +83,10 @@ class MainActivity : ComponentActivity() {
                         MainMenuScreen(
                             latestWorld = worlds.firstOrNull(),
                             worldCount = worlds.size,
+                            selectedSkin = PlayerSkin.fromId(settings.selectedSkinId),
+                            onSelectSkin = { skin ->
+                                vm.updateSettings { it.copy(selectedSkinId = skin.id) }
+                            },
                             onContinueLatest = { worldId ->
                                 vm.launchWorld(worldId) {
                                     navController.navigate(Routes.PLAY) {
@@ -128,7 +156,9 @@ class MainActivity : ComponentActivity() {
                                 onSaveWorld = { vm.saveActiveWorld(showBanner = true) },
                                 onApplyPreset = { preset -> vm.applyGraphicsPreset(preset) },
                                 onUpdateSettings = { transform -> vm.updateSettings(transform) },
+                                onRegisterControllerListener = { listener -> activeGameplayListener = listener },
                                 onExitToMenu = {
+                                    activeGameplayListener = null
                                     vm.exitActiveWorld {
                                         navController.popBackStack(Routes.MAIN_MENU, inclusive = false)
                                     }

@@ -10,7 +10,7 @@ import kotlin.math.abs
  */
 object ProceduralTextureAtlas {
     const val TILE_SIZE = 16
-    const val GRID_COUNT = 8
+    const val GRID_COUNT = 16
     const val ATLAS_SIZE = TILE_SIZE * GRID_COUNT
 
     fun createAtlasBitmap(): Bitmap {
@@ -124,6 +124,48 @@ object ProceduralTextureAtlas {
         fillStrataTile(pixels, 52, 0xA65B43, 0xBC6E54, 0x874530)
         // Tile 53: Prism Quartz Crystal
         fillOreTile(pixels, 53, 0x364246, 0x4CC9D0, 0x9FF5FA)
+        // Tile 54: Volcanic Basalt
+        fillStrataTile(pixels, 54, 0x2B282B, 0x3C373C, 0x1D1A1D)
+        // Tile 55: Ash Soil
+        fillNoiseTile(pixels, 55, 0x463D3B, 0x594E4B, 0x332B29)
+        // Tile 56: Molten Magma
+        fillMagmaTile(pixels, 56)
+        // Tile 57: Cinder Ore
+        fillOreTile(pixels, 57, 0x2B282B, 0xF06A28, 0xFFB84D)
+        // Tile 58: Ember Shroom
+        fillSpottedCapTile(pixels, 58, 0xA83224, 0x6E1E16, 0xFFB347)
+        // Tile 59: Void Stone
+        fillStrataTile(pixels, 59, 0x262134, 0x362F4A, 0x191524)
+        // Tile 60: Astral Turf Top
+        fillNoiseTile(pixels, 60, 0x63448A, 0x825EB0, 0x483068)
+        // Tile 61: Astral Turf Side
+        fillGrassSideTile(pixels, 61, 0x6F4D99, 0x262134, 0x191524)
+        // Tile 62: Void Crystal Ore
+        fillOreTile(pixels, 62, 0x262134, 0xC85CFF, 0xF0A8FF)
+        // Tile 63: Abyssal Stone
+        fillStrataTile(pixels, 63, 0x233845, 0x2F4B5C, 0x172730)
+        // Tile 64: Tide Brick
+        fillBricksTile(pixels, 64, 0x2E6D73, 0x439199, 0x1D484D)
+        // Tile 65: Kelp Frond
+        fillFoliageTile(pixels, 65, 0x26694D, 0x368A66, 0x184734)
+        // Tile 66: Sunken Sea Lantern
+        fillGlowLanternTile(pixels, 66, 0x1E454A, 0x7CF2E8, 0x3AC4C9)
+        // Tile 67: Ashen Gateway Portal
+        fillPortalTile(pixels, 67, 0x381D18, 0xE85A24, 0xFFD266)
+        // Tile 68: Void Gateway Portal
+        fillPortalTile(pixels, 68, 0x241638, 0x9947E8, 0xE6A8FF)
+        // Tile 69: Drowned Gateway Portal
+        fillPortalTile(pixels, 69, 0x15303A, 0x2EB8CC, 0x9BF5FF)
+        // Tile 70: Overland Return Portal
+        fillPortalTile(pixels, 70, 0x1B3322, 0x53A662, 0xF0CA5A)
+        // Tile 71: Elder Boss Altar
+        fillAltarTile(pixels, 71, 0x354032, 0x6FA843, 0xF0C95A)
+        // Tile 72: Cinder Boss Altar
+        fillAltarTile(pixels, 72, 0x261E1E, 0xF2762E, 0xFFD45A)
+        // Tile 73: Tide Boss Altar
+        fillAltarTile(pixels, 73, 0x1B363B, 0x3CD9D0, 0xB8FFF8)
+        // Tile 74: Void Boss Altar
+        fillAltarTile(pixels, 74, 0x21192E, 0xB854FF, 0xF2B8FF)
 
         return Bitmap.createBitmap(pixels, ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
     }
@@ -464,6 +506,72 @@ object ProceduralTextureAtlas {
                     stalk && y <= 4 -> 0xE5C45C
                     stalk -> 0x92A843
                     else -> 0x557536
+                }
+                setPx(pixels, tile, x, y, rgb(hex))
+            }
+        }
+    }
+
+    private fun fillMagmaTile(pixels: IntArray, tile: Int) {
+        for (y in 0 until TILE_SIZE) {
+            for (x in 0 until TILE_SIZE) {
+                val r = hash(tile, x, y)
+                val vein = ((x * 3 + y * 2) % 7 == 0) && r > 90
+                val hex = when {
+                    vein || r > 215 -> 0xFFD25A
+                    r < 58 -> 0x9E2614
+                    else -> 0xE85A1E
+                }
+                setPx(pixels, tile, x, y, rgb(hex, alpha = 238))
+            }
+        }
+    }
+
+    private fun fillGlowLanternTile(pixels: IntArray, tile: Int, frameHex: Int, brightHex: Int, midHex: Int) {
+        for (y in 0 until TILE_SIZE) {
+            for (x in 0 until TILE_SIZE) {
+                val frame = x <= 1 || x >= 14 || y <= 1 || y >= 14
+                val core = x in 4..11 && y in 4..11
+                val hex = when {
+                    frame -> frameHex
+                    core -> if ((x + y) % 2 == 0) brightHex else midHex
+                    else -> midHex
+                }
+                setPx(pixels, tile, x, y, rgb(hex))
+            }
+        }
+    }
+
+    private fun fillPortalTile(pixels: IntArray, tile: Int, frameHex: Int, midHex: Int, coreHex: Int) {
+        for (y in 0 until TILE_SIZE) {
+            for (x in 0 until TILE_SIZE) {
+                val frame = x <= 1 || x >= 14 || y <= 1 || y >= 14
+                val dx = abs(x - 7.5f)
+                val dy = abs(y - 7.5f)
+                val dist = dx + dy
+                val hex = when {
+                    frame -> frameHex
+                    dist < 4.5f -> coreHex
+                    ((x + y) % 3 == 0) || dist < 8.5f -> midHex
+                    else -> darken(midHex, 0.72f)
+                }
+                setPx(pixels, tile, x, y, rgb(hex))
+            }
+        }
+    }
+
+    private fun fillAltarTile(pixels: IntArray, tile: Int, frameHex: Int, runeHex: Int, coreHex: Int) {
+        for (y in 0 until TILE_SIZE) {
+            for (x in 0 until TILE_SIZE) {
+                val border = x <= 1 || x >= 14 || y <= 1 || y >= 14
+                val innerRing = (x == 3 || x == 12) && y in 3..12 || (y == 3 || y == 12) && x in 3..12
+                val core = x in 6..9 && y in 6..9
+                val cross = (x == 7 || x == 8) && y in 4..11 || (y == 7 || y == 8) && x in 4..11
+                val hex = when {
+                    border -> darken(frameHex, 0.78f)
+                    core -> coreHex
+                    innerRing || cross -> runeHex
+                    else -> frameHex
                 }
                 setPx(pixels, tile, x, y, rgb(hex))
             }

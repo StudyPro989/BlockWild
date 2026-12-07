@@ -124,6 +124,28 @@ enum class ItemType(
         maxDurability = 220,
         attackDamage = 9
     ),
+    CINDER_INGOT(109, "Cinder Ingot", ItemKind.MATERIAL, 0xFFF06A28L),
+    CINDER_PICKAXE(
+        id = 118,
+        displayName = "Cinder Pickaxe",
+        kind = ItemKind.TOOL,
+        swatchColor = 0xFFF06A28L,
+        maxStack = 1,
+        maxDurability = 420,
+        toolPreference = ToolPreference.PICKAXE,
+        toolTier = 4,
+        mineSpeedMultiplier = 5.6f,
+        attackDamage = 6
+    ),
+    VOID_BLADE(
+        id = 119,
+        displayName = "Void Edge",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFFC85CFFL,
+        maxStack = 1,
+        maxDurability = 360,
+        attackDamage = 12
+    ),
 
     // Food (120..129)
     WILD_BERRIES(120, "Wild Berries", ItemKind.FOOD, 0xFFB83B5EL, hungerRestore = 3, healthRestore = 1),
@@ -132,7 +154,60 @@ enum class ItemType(
     COOKED_MEAT(123, "Roasted Haunch", ItemKind.FOOD, 0xFF8C4626L, hungerRestore = 8, healthRestore = 4),
     TRAIL_BREAD(124, "Berry Ration", ItemKind.FOOD, 0xFFD1A45BL, hungerRestore = 6, healthRestore = 3),
     SUNFRUIT(125, "Jungle Sunfruit", ItemKind.FOOD, 0xFFE3A832L, hungerRestore = 5, healthRestore = 2),
-    MUSHROOM_STEW(126, "Lumen Broth", ItemKind.FOOD, 0xFF53A89BL, hungerRestore = 9, healthRestore = 5);
+    MUSHROOM_STEW(126, "Lumen Broth", ItemKind.FOOD, 0xFF53A89BL, hungerRestore = 9, healthRestore = 5),
+
+    // Phase 4 Dimension Treasures & Sea Provisions (130..132)
+    VOID_SHARD(130, "Void Shard", ItemKind.MATERIAL, 0xFFC85CFFL),
+    TIDE_PEARL(131, "Tide Pearl", ItemKind.MATERIAL, 0xFF5FE6DCL),
+    GLOW_KELP_ROLL(132, "Sea Kelp Roll", ItemKind.FOOD, 0xFF368A66L, hungerRestore = 5, healthRestore = 3),
+
+    // Phase 5 Boss Trophies & Legendary Relics (133..140)
+    ELDER_HEART(133, "Elderroot Heart", ItemKind.MATERIAL, 0xFF7EC845L),
+    TITAN_EMBER(134, "Titan Core", ItemKind.MATERIAL, 0xFFF2762EL),
+    ABYSSAL_CREST(135, "Sovereign Crest", ItemKind.MATERIAL, 0xFF45E8DCL),
+    VOID_CROWN(136, "Voidwing Crown", ItemKind.MATERIAL, 0xFFD972FFL),
+    ELDER_GREATAXE(
+        id = 137,
+        displayName = "Elderwood Axe",
+        kind = ItemKind.TOOL,
+        swatchColor = 0xFF7EC845L,
+        maxStack = 1,
+        maxDurability = 520,
+        toolPreference = ToolPreference.AXE,
+        toolTier = 4,
+        mineSpeedMultiplier = 6.2f,
+        attackDamage = 13
+    ),
+    TITAN_HAMMER(
+        id = 138,
+        displayName = "Titan Pickmaul",
+        kind = ItemKind.TOOL,
+        swatchColor = 0xFFF2762EL,
+        maxStack = 1,
+        maxDurability = 620,
+        toolPreference = ToolPreference.PICKAXE,
+        toolTier = 5,
+        mineSpeedMultiplier = 7.0f,
+        attackDamage = 14
+    ),
+    TIDE_TRIDENT(
+        id = 139,
+        displayName = "Tide Trident",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF45E8DCL,
+        maxStack = 1,
+        maxDurability = 560,
+        attackDamage = 15
+    ),
+    VOIDWING_EDGE(
+        id = 140,
+        displayName = "Voidwing Blade",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFFD972FFL,
+        maxStack = 1,
+        maxDurability = 720,
+        attackDamage = 18
+    );
 
     companion object {
         private val byId = entries.associateBy { it.id }

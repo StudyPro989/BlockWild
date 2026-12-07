@@ -2,13 +2,9 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -36,8 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,20 +42,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.block.ItemType
 import com.example.engine.crafting.BlockPosKey
-import com.example.engine.crafting.ChestState
-import com.example.engine.crafting.CraftingRecipe
-import com.example.engine.crafting.RecipeCategory
+import com.example.engine.crafting.ChestSession
+import com.example.engine.crafting.ChestSlotRef
 import com.example.engine.crafting.RecipeDatabase
 import com.example.engine.creature.CreatureManager
 import com.example.engine.creature.CreatureSpecies
@@ -67,10 +63,10 @@ import com.example.engine.creature.NpcProfession
 import com.example.engine.creature.TraderOffer
 import com.example.engine.player.ItemStack
 import com.example.engine.player.PlayerInventory
+import com.example.engine.player.PlayerSkin
 import com.example.engine.world.WorldEngine
 import com.example.ui.theme.CrimsonHeart
 import com.example.ui.theme.DeepObsidian
-import com.example.ui.theme.HudGlass
 import com.example.ui.theme.HudSlotBg
 import com.example.ui.theme.MossEmerald
 import com.example.ui.theme.MossStoneSurface
@@ -85,178 +81,29 @@ fun CraftingModal(
     isWorkbench: Boolean,
     inventory: PlayerInventory,
     inventorySnapshot: List<ItemStack?>,
-    onCraft: (CraftingRecipe) -> Unit,
+    selectedHotbarSlot: Int,
+    health: Int,
+    hunger: Int,
+    selectedSkin: PlayerSkin = PlayerSkin.RANGER,
+    onSelectHotbarSlot: (Int) -> Unit,
+    onInventoryMutated: () -> Unit,
+    onOpenSkinWardrobe: () -> Unit = {},
     onClose: () -> Unit
 ) {
-    var selectedCategory by remember { mutableStateOf<RecipeCategory?>(null) }
-    val recipes = remember(selectedCategory, isWorkbench) {
-        RecipeDatabase.craftingRecipes.filter { r ->
-            selectedCategory == null || r.category == selectedCategory
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(DeepObsidian.copy(alpha = 0.80f))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(18.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SlateTimber),
-            border = BorderStroke(1.5.dp, StoneBorder),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 780.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = if (isWorkbench) "Workbench Crafting" else "Hand Crafting",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = WarmParchment
-                        )
-                        Text(
-                            text = if (isWorkbench) {
-                                "All frontier tools, stations, and masonry unlocked"
-                            } else {
-                                "Craft Planks & a Workbench to unlock tools and furnaces"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MutedLichen
-                        )
-                    }
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("close_crafting_button")
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = WarmParchment)
-                    }
-                }
-
-                // Category filter strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        label = { Text("All") },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MossEmerald),
-                        modifier = Modifier.height(40.dp)
-                    )
-                    RecipeCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat.label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MossEmerald),
-                            modifier = Modifier.height(40.dp)
-                        )
-                    }
-                }
-
-                LazyColumn(
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(recipes, key = { it.id }) { recipe ->
-                        val stationOk = isWorkbench || !recipe.requiresWorkbench
-                        val hasMaterials = RecipeDatabase.canCraft(recipe, inventory)
-                        val craftable = stationOk && hasMaterials
-
-                        Surface(
-                            color = MossStoneSurface,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (craftable) MossEmerald.copy(alpha = 0.7f) else StoneBorder
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    ItemIdIcon(itemId = recipe.outputItemId, size = 32.dp)
-                                    Column {
-                                        Text(
-                                            text = "${recipe.outputName} ×${recipe.outputCount}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = WarmParchment
-                                        )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                                        ) {
-                                            recipe.ingredients.forEach { ing ->
-                                                val have = inventorySnapshot
-                                                    .filterNotNull()
-                                                    .filter { it.itemId == ing.itemId }
-                                                    .sumOf { it.count }
-                                                val ok = have >= ing.count
-                                                Text(
-                                                    text = "${ing.displayName} $have/${ing.count}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (ok) MossEmerald else CrimsonHeart
-                                                )
-                                            }
-                                            if (!stationOk) {
-                                                Text(
-                                                    text = "• Needs Workbench",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = SunlitAmber
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Button(
-                                    onClick = { onCraft(recipe) },
-                                    enabled = craftable,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MossEmerald,
-                                        disabledContainerColor = HudSlotBg
-                                    ),
-                                    modifier = Modifier
-                                        .height(44.dp)
-                                        .testTag("craft_btn_${recipe.id}")
-                                ) {
-                                    Text("Craft")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    MinecraftCraftingInventoryModal(
+        isWorkbench = isWorkbench,
+        openRecipeBookInitially = true,
+        inventory = inventory,
+        inventorySnapshot = inventorySnapshot,
+        selectedHotbarSlot = selectedHotbarSlot,
+        health = health,
+        hunger = hunger,
+        selectedSkin = selectedSkin,
+        onSelectHotbarSlot = onSelectHotbarSlot,
+        onInventoryMutated = onInventoryMutated,
+        onOpenSkinWardrobe = onOpenSkinWardrobe,
+        onClose = onClose
+    )
 }
 
 @Composable
@@ -456,85 +303,254 @@ fun ChestModal(
     engine: WorldEngine,
     tickVersion: Int,
     inventorySlots: List<ItemStack?>,
+    selectedHotbarSlot: Int = 0,
     onClose: () -> Unit
 ) {
-    val chest = remember(pos, tickVersion) { engine.containers.getOrCreateChest(pos) }
+    val chest = remember(pos) { engine.containers.getOrCreateChest(pos) }
+    val session = remember(pos, chest, engine.inventory) { ChestSession(chest, engine.inventory) }
+    var uiVersion by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(session) {
+        onDispose {
+            session.close()
+            engine.notifyInventoryMutated()
+        }
+    }
+
+    fun refresh() {
+        uiVersion++
+        engine.notifyInventoryMutated()
+    }
+
+    val versionKey = uiVersion + tickVersion + inventorySlots.size
+    val cursor = remember(versionKey) { session.cursorStack }
+    val placeOne = remember(versionKey) { session.placeOneMode }
+    val quickMove = remember(versionKey) { session.quickMoveMode }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(DeepObsidian.copy(alpha = 0.80f))
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(18.dp),
+            .padding(14.dp),
         contentAlignment = Alignment.Center
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SlateTimber),
-            border = BorderStroke(1.5.dp, StoneBorder),
-            shape = RoundedCornerShape(16.dp),
+        MinecraftWindowCard(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp)
+                .widthIn(max = 560.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Header: Title + Held Cursor Pill + +1 / SHIFT / Close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Timber Storage Chest", style = MaterialTheme.typography.headlineMedium, color = WarmParchment)
-                        Text("Tap a chest slot to take, or tap your pack to store", style = MaterialTheme.typography.bodyMedium, color = MutedLichen)
-                    }
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("close_chest_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = WarmParchment)
-                    }
-                }
-
-                Text("Chest Contents", style = MaterialTheme.typography.labelSmall, color = SunlitAmber)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(8),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.height(114.dp)
-                ) {
-                    items(ChestState.CHEST_SIZE) { cIdx ->
-                        InventorySlotBox(
-                            stack = chest.slots.getOrNull(cIdx),
-                            selected = false,
-                            accentAmber = false,
-                            onClick = { engine.withdrawFromChest(pos, cIdx) },
-                            modifier = Modifier
-                                .height(52.dp)
-                                .testTag("chest_slot_$cIdx")
+                        Text(
+                            text = "Chest",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = WarmParchment
+                        )
+                        HeldCursorBanner(
+                            cursor = cursor,
+                            emptyHint = "Tap move • Hold ½ / 1",
+                            onReturnCursor = {
+                                session.returnCursorToInventory()
+                                refresh()
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TouchModeTogglePill(
+                            label = "+1",
+                            active = placeOne,
+                            accent = SunlitAmber,
+                            onClick = {
+                                session.placeOneMode = !session.placeOneMode
+                                if (session.placeOneMode) session.quickMoveMode = false
+                                refresh()
+                            },
+                            modifier = Modifier.testTag("chest_place_one_toggle")
+                        )
+                        TouchModeTogglePill(
+                            label = "SHIFT",
+                            active = quickMove,
+                            accent = MossEmerald,
+                            onClick = {
+                                session.quickMoveMode = !session.quickMoveMode
+                                if (session.quickMoveMode) session.placeOneMode = false
+                                refresh()
+                            },
+                            modifier = Modifier.testTag("chest_quick_move_toggle")
+                        )
+                        IconButton(
+                            onClick = {
+                                session.close()
+                                refresh()
+                                onClose()
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("close_chest_button")
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = WarmParchment)
+                        }
+                    }
                 }
 
-                Text("Your Pack", style = MaterialTheme.typography.labelSmall, color = MossEmerald)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(8),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                // Chest Quick Actions & Section Label
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(PlayerInventory.TOTAL_SLOTS) { pIdx ->
-                        InventorySlotBox(
-                            stack = inventorySlots.getOrNull(pIdx),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Storage Chest (16)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SunlitAmber
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TouchModeTogglePill(
+                                label = "Quick Stack",
+                                active = false,
+                                accent = MossEmerald,
+                                onClick = {
+                                    session.quickStackFromPack()
+                                    refresh()
+                                },
+                                modifier = Modifier.testTag("chest_quick_stack_button")
+                            )
+                            TouchModeTogglePill(
+                                label = "Sort",
+                                active = false,
+                                accent = SunlitAmber,
+                                onClick = {
+                                    session.sortChest()
+                                    refresh()
+                                },
+                                modifier = Modifier.testTag("chest_sort_button")
+                            )
+                        }
+                    }
+
+                    // 2x8 Square Chest Grid
+                    Surface(
+                        color = MossStoneSurface.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, StoneBorder)
+                    ) {
+                        MinecraftSquareGrid(
+                            rows = 2,
+                            columns = PlayerInventory.HOTBAR_SIZE,
+                            maxSlotSize = 46.dp,
+                            spacing = 4.dp,
+                            modifier = Modifier.padding(8.dp)
+                        ) { r, c, slotSize ->
+                            val cIdx = r * PlayerInventory.HOTBAR_SIZE + c
+                            val stack = session.getStack(ChestSlotRef.Chest(cIdx))
+                            MinecraftSlotBox(
+                                stack = stack,
+                                selected = false,
+                                accentAmber = false,
+                                onTap = {
+                                    session.tapSlot(ChestSlotRef.Chest(cIdx))
+                                    refresh()
+                                },
+                                onLongPress = {
+                                    session.longPressSlot(ChestSlotRef.Chest(cIdx))
+                                    refresh()
+                                },
+                                modifier = Modifier
+                                    .size(slotSize)
+                                    .testTag("chest_slot_$cIdx")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Inventory",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MutedLichen
+                    )
+
+                    // 3x8 Pack Grid
+                    MinecraftSquareGrid(
+                        rows = 3,
+                        columns = PlayerInventory.HOTBAR_SIZE,
+                        maxSlotSize = 46.dp,
+                        spacing = 4.dp
+                    ) { r, c, slotSize ->
+                        val pIdx = PlayerInventory.HOTBAR_SIZE + r * PlayerInventory.HOTBAR_SIZE + c
+                        val stack = session.getStack(ChestSlotRef.Inventory(pIdx))
+                        MinecraftSlotBox(
+                            stack = stack,
                             selected = false,
                             accentAmber = false,
-                            onClick = { engine.depositToChest(pos, pIdx) },
-                            modifier = Modifier.height(50.dp)
+                            onTap = {
+                                session.tapSlot(ChestSlotRef.Inventory(pIdx))
+                                refresh()
+                            },
+                            onLongPress = {
+                                session.longPressSlot(ChestSlotRef.Inventory(pIdx))
+                                refresh()
+                            },
+                            modifier = Modifier
+                                .size(slotSize)
+                                .testTag("chest_pack_slot_$pIdx")
+                        )
+                    }
+
+                    HorizontalDivider(color = StoneBorder, thickness = 1.dp)
+
+                    // 1x8 Hotbar Row
+                    MinecraftSquareGrid(
+                        rows = 1,
+                        columns = PlayerInventory.HOTBAR_SIZE,
+                        maxSlotSize = 46.dp,
+                        spacing = 4.dp
+                    ) { _, c, slotSize ->
+                        val stack = session.getStack(ChestSlotRef.Inventory(c))
+                        val isHotbar = selectedHotbarSlot == c
+                        MinecraftSlotBox(
+                            stack = stack,
+                            selected = isHotbar,
+                            accentAmber = isHotbar,
+                            slotNumberHint = c + 1,
+                            onTap = {
+                                session.tapSlot(ChestSlotRef.Inventory(c))
+                                refresh()
+                            },
+                            onLongPress = {
+                                session.longPressSlot(ChestSlotRef.Inventory(c))
+                                refresh()
+                            },
+                            modifier = Modifier
+                                .size(slotSize)
+                                .testTag("chest_hotbar_slot_$c")
                         )
                     }
                 }

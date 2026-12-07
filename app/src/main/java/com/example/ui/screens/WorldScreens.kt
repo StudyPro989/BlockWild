@@ -516,15 +516,15 @@ fun AboutScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("PHASE 1, 2 & 3 — IMPLEMENTED", style = MaterialTheme.typography.labelSmall, color = MossEmerald)
-                    Text("Core Engine, Survival & World", style = MaterialTheme.typography.titleLarge)
+                    Text("PHASES 1 – 6 — IMPLEMENTED", style = MaterialTheme.typography.labelSmall, color = MossEmerald)
+                    Text("Engine, Bosses, Audio & Weather", style = MaterialTheme.typography.titleLarge)
                     Text(
                         "• OpenGL ES 3.0 chunks with greedy meshing, frustum culling & deep fog\n" +
-                            "• 10 Biomes (Forest, Plains, Desert, Jungle, Swamp, Mushroom, Ocean, Peaks)\n" +
-                            "• Crystal Caves, Coral Reefs, Ancient Temples, Ruins, Cabins & Villages\n" +
-                            "• Crafting Workbenches, Furnaces, Chests, Mining Tiers & Food/Respawn\n" +
-                            "• Wildlife, Reef Fish, Villagers, Caravan Traders & Dusk/Cave Hostiles\n" +
-                            "• Durable Room + binary chunk-delta & container saving across restarts",
+                            "• 10 Overland Biomes, Crystal Caves, Coral Reefs, Villages & Gateway Shrines\n" +
+                            "• Ashen Depths, Void Expanse & Drowned Kingdom dimensions with Portals\n" +
+                            "• Elderroot, Cinder Titan, Tide Sovereign & Voidwing bosses with Altars & Relics\n" +
+                            "• Procedural SFX & adaptive ambient audio, dynamic weather & 3D particle bursts\n" +
+                            "• Minecraft-style Crafting, Chests, Furnaces, Player Skins & Room persistence",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedLichen
                     )
@@ -540,13 +540,10 @@ fun AboutScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("UPCOMING PHASES — PLANNED", style = MaterialTheme.typography.labelSmall, color = SunlitAmber)
+                    Text("UPCOMING PHASE — PLANNED", style = MaterialTheme.typography.labelSmall, color = SunlitAmber)
                     Text("Expansion Roadmap", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "• Phase 4: Ashen Depths, Void Expanse, Drowned Kingdom & Portals\n" +
-                            "• Phase 5: Elderroot, Cinder Titan, Tide Sovereign & Voidwing bosses\n" +
-                            "• Phase 6: Procedural audio engine, weather & enhanced animations\n" +
-                            "• Phase 7: Multiplayer architecture & online world synchronization",
+                        "• Phase 7: Multiplayer architecture & online world synchronization",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedLichen
                     )

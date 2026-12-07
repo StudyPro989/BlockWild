@@ -5,8 +5,10 @@ import com.example.engine.block.ItemType
 import com.example.engine.player.Difficulty
 import com.example.engine.player.ItemStack
 import com.example.engine.world.ChunkData
+import com.example.engine.world.DimensionGenerators
 import com.example.engine.world.StructureAnchor
 import com.example.engine.world.SurfaceBiome
+import com.example.engine.world.WorldDimension
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -56,7 +58,13 @@ enum class CreatureSpecies(
     val height: Float,
     val wanderSpeed: Float,
     val activeSpeed: Float,
-    val isAquatic: Boolean = false
+    val isAquatic: Boolean = false,
+    val isFlying: Boolean = false,
+    val isBoss: Boolean = false,
+    val bossSubtitle: String = "",
+    val accentColorHex: Long = 0xFFE39B2DL,
+    val baseDamage: Int = 2,
+    val specialAttackName: String = ""
 ) {
     MOSSBUCK("Mossbuck", CreatureDisposition.FRIENDLY, 10, 0.42f, 1.45f, 1.7f, 4.5f),
     TIMBERBOAR("Timberboar", CreatureDisposition.FRIENDLY, 12, 0.40f, 0.95f, 1.5f, 4.0f),
@@ -66,7 +74,68 @@ enum class CreatureSpecies(
     VILLAGER("Villager", CreatureDisposition.NPC, 16, 0.32f, 1.75f, 1.4f, 3.4f),
     TRADER("Caravan Trader", CreatureDisposition.NPC, 18, 0.34f, 1.80f, 1.3f, 3.4f),
     DUSK_PROWLER("Dusk Prowler", CreatureDisposition.HOSTILE, 14, 0.38f, 1.15f, 1.9f, 3.9f),
-    MOSS_CRAWLER("Stone Crawler", CreatureDisposition.HOSTILE, 16, 0.44f, 0.90f, 1.4f, 3.1f)
+    MOSS_CRAWLER("Stone Crawler", CreatureDisposition.HOSTILE, 16, 0.44f, 0.90f, 1.4f, 3.1f),
+    ASH_STALKER("Ash Stalker", CreatureDisposition.HOSTILE, 18, 0.40f, 1.35f, 1.8f, 4.3f),
+    VOID_DRIFTER("Void Drifter", CreatureDisposition.HOSTILE, 16, 0.36f, 1.45f, 1.6f, 3.8f),
+    TIDE_SERPENT("Tide Serpent", CreatureDisposition.HOSTILE, 16, 0.38f, 0.85f, 2.0f, 4.4f, isAquatic = true),
+    ELDERROOT(
+        displayName = "Elderroot",
+        disposition = CreatureDisposition.HOSTILE,
+        maxHealth = 140,
+        halfWidth = 0.72f,
+        height = 2.85f,
+        wanderSpeed = 1.5f,
+        activeSpeed = 3.6f,
+        isBoss = true,
+        bossSubtitle = "Overland Forest Warden",
+        accentColorHex = 0xFF7EC845L,
+        baseDamage = 4,
+        specialAttackName = "Root Slam"
+    ),
+    CINDER_TITAN(
+        displayName = "Cinder Titan",
+        disposition = CreatureDisposition.HOSTILE,
+        maxHealth = 180,
+        halfWidth = 0.78f,
+        height = 3.05f,
+        wanderSpeed = 1.6f,
+        activeSpeed = 3.9f,
+        isBoss = true,
+        bossSubtitle = "Ashen Forge Colossus",
+        accentColorHex = 0xFFF2762EL,
+        baseDamage = 5,
+        specialAttackName = "Molten Shockwave"
+    ),
+    TIDE_SOVEREIGN(
+        displayName = "Tide Sovereign",
+        disposition = CreatureDisposition.HOSTILE,
+        maxHealth = 170,
+        halfWidth = 0.70f,
+        height = 2.30f,
+        wanderSpeed = 1.8f,
+        activeSpeed = 4.5f,
+        isAquatic = true,
+        isBoss = true,
+        bossSubtitle = "Abyssal Reef Monarch",
+        accentColorHex = 0xFF45E8DCL,
+        baseDamage = 5,
+        specialAttackName = "Tidal Surge"
+    ),
+    VOIDWING(
+        displayName = "Voidwing",
+        disposition = CreatureDisposition.HOSTILE,
+        maxHealth = 220,
+        halfWidth = 0.82f,
+        height = 2.40f,
+        wanderSpeed = 2.2f,
+        activeSpeed = 4.9f,
+        isFlying = true,
+        isBoss = true,
+        bossSubtitle = "Astral Void Sovereign",
+        accentColorHex = 0xFFD972FFL,
+        baseDamage = 6,
+        specialAttackName = "Void Nova"
+    )
 }
 
 enum class CreatureAiState {
@@ -76,6 +145,15 @@ enum class CreatureAiState {
     CHASE
 }
 
+data class BossHudState(
+    val name: String,
+    val subtitle: String,
+    val health: Int,
+    val maxHealth: Int,
+    val isEnraged: Boolean,
+    val accentColorHex: Long
+)
+
 data class CreatureRenderData(
     val species: CreatureSpecies,
     val x: Float,
@@ -83,7 +161,9 @@ data class CreatureRenderData(
     val z: Float,
     val yawRad: Float,
     val walkPhase: Float,
-    val hurtFlash: Boolean
+    val hurtFlash: Boolean,
+    val isCharging: Boolean = false,
+    val isPhase2: Boolean = false
 )
 
 class CreatureEntity(
@@ -106,7 +186,12 @@ class CreatureEntity(
     var walkPhase: Float = 0f
     var hurtFlashTimer: Float = 0f
     var attackCooldown: Float = 0f
+    var specialCooldown: Float = 4.5f
+    var chargeWindup: Float = 0f
     var isGrounded: Boolean = false
+
+    val isPhase2: Boolean
+        get() = species.isBoss && health * 2 <= species.maxHealth
 }
 
 class CreatureManager(seed: Long) {
@@ -127,6 +212,63 @@ class CreatureManager(seed: Long) {
         )
     }
 
+    fun clear() {
+        creatures.clear()
+        spawnCooldown = 1.0f
+    }
+
+    fun summonBoss(
+        species: CreatureSpecies,
+        x: Float,
+        y: Float,
+        z: Float,
+        yawRad: Float = 0f
+    ): CreatureEntity {
+        val boss = CreatureEntity(
+            id = nextId++,
+            species = species,
+            x = x,
+            y = y,
+            z = z,
+            yawRad = yawRad
+        ).apply {
+            aiState = CreatureAiState.CHASE
+            stateTimer = 4.0f
+            specialCooldown = 4.0f
+        }
+        creatures.add(boss)
+        return boss
+    }
+
+    fun activeBossNear(
+        playerX: Float,
+        playerY: Float,
+        playerZ: Float,
+        maxDist: Float = 48f
+    ): BossHudState? {
+        val maxDistSq = maxDist * maxDist
+        val boss = creatures
+            .filter { it.species.isBoss && it.health > 0 }
+            .minByOrNull { c ->
+                val dx = c.x - playerX
+                val dy = c.y - playerY
+                val dz = c.z - playerZ
+                dx * dx + dy * dy + dz * dz
+            } ?: return null
+        val dx = boss.x - playerX
+        val dy = boss.y - playerY
+        val dz = boss.z - playerZ
+        if (dx * dx + dy * dy + dz * dz > maxDistSq) return null
+        return BossHudState(
+            name = boss.species.displayName,
+            subtitle = boss.species.bossSubtitle,
+            health = boss.health,
+            maxHealth = boss.species.maxHealth,
+            isEnraged = boss.isPhase2,
+            accentColorHex = boss.species.accentColorHex
+        )
+    }
+
     fun snapshotForRender(): List<CreatureRenderData> {
         return creatures.map {
             CreatureRenderData(
@@ -136,7 +278,9 @@ class CreatureManager(seed: Long) {
                 z = it.z,
                 yawRad = it.yawRad,
                 walkPhase = it.walkPhase,
-                hurtFlash = it.hurtFlashTimer > 0f
+                hurtFlash = it.hurtFlashTimer > 0f,
+                isCharging = it.chargeWindup > 0f,
+                isPhase2 = it.isPhase2
             )
         }
     }
@@ -153,22 +297,30 @@ class CreatureManager(seed: Long) {
         var best: CreatureEntity? = null
         var bestT = maxDist
         for (c in creatures) {
-            val cx = c.x
-            val cy = c.y + c.species.height * 0.55f
-            val cz = c.z
-            val vx = cx - ox
-            val vy = cy - oy
-            val vz = cz - oz
-            val proj = vx * dx + vy * dy + vz * dz
-            if (proj < 0.2f || proj > bestT) continue
-            val closestX = ox + dx * proj - cx
-            val closestY = oy + dy * proj - cy
-            val closestZ = oz + dz * proj - cz
-            val r = c.species.halfWidth + 0.35f
-            val distSq = closestX * closestX + closestY * closestY + closestZ * closestZ
-            if (distSq <= r * r) {
-                best = c
-                bestT = proj
+            val r = c.species.halfWidth + if (c.species.isBoss) 0.48f else 0.35f
+            val heights = if (c.species.isBoss) {
+                floatArrayOf(0.28f, 0.56f, 0.84f)
+            } else {
+                floatArrayOf(0.55f)
+            }
+            for (hf in heights) {
+                val cx = c.x
+                val cy = c.y + c.species.height * hf
+                val cz = c.z
+                val vx = cx - ox
+                val vy = cy - oy
+                val vz = cz - oz
+                val proj = vx * dx + vy * dy + vz * dz
+                if (proj < 0.2f || proj > bestT) continue
+                val closestX = ox + dx * proj - cx
+                val closestY = oy + dy * proj - cy
+                val closestZ = oz + dz * proj - cz
+                val distSq = closestX * closestX + closestY * closestY + closestZ * closestZ
+                if (distSq <= r * r) {
+                    best = c
+                    bestT = proj
+                    break
+                }
             }
         }
         return best
@@ -185,9 +337,10 @@ class CreatureManager(seed: Long) {
         val kx = entity.x - attackerX
         val kz = entity.z - attackerZ
         val len = sqrt(kx * kx + kz * kz).coerceAtLeast(0.01f)
-        entity.vx = (kx / len) * 4.5f
-        entity.vz = (kz / len) * 4.5f
-        entity.vy = if (entity.species.isAquatic) 0.5f else 4.2f
+        val knockScale = if (entity.species.isBoss) 0.35f else 1f
+        entity.vx = (kx / len) * 4.5f * knockScale
+        entity.vz = (kz / len) * 4.5f * knockScale
+        entity.vy = if (entity.species.isAquatic || entity.species.isFlying) 0.5f else (4.2f * knockScale)
         if (entity.species.disposition != CreatureDisposition.HOSTILE) {
             entity.yawRad = atan2(kx, -kz)
             entity.aiState = CreatureAiState.FLEE
@@ -217,6 +370,36 @@ class CreatureManager(seed: Long) {
                 CreatureSpecies.VILLAGER, CreatureSpecies.TRADER -> listOf(
                     ItemStack(ItemType.TRAIL_BREAD.id, 1)
                 )
+                CreatureSpecies.ASH_STALKER -> listOf(
+                    ItemStack(ItemType.CINDER_INGOT.id, 1),
+                    ItemStack(ItemType.COAL.id, rng.nextInt(1, 3))
+                )
+                CreatureSpecies.VOID_DRIFTER -> listOf(
+                    ItemStack(ItemType.VOID_SHARD.id, rng.nextInt(1, 3))
+                )
+                CreatureSpecies.TIDE_SERPENT -> listOf(
+                    ItemStack(ItemType.TIDE_PEARL.id, rng.nextInt(1, 3))
+                )
+                CreatureSpecies.ELDERROOT -> listOf(
+                    ItemStack(ItemType.ELDER_HEART.id, 1),
+                    ItemStack(ItemType.AMBER_SHARD.id, rng.nextInt(2, 5)),
+                    ItemStack(BlockType.OAK_LOG.id.toInt(), rng.nextInt(4, 8))
+                )
+                CreatureSpecies.CINDER_TITAN -> listOf(
+                    ItemStack(ItemType.TITAN_EMBER.id, 1),
+                    ItemStack(ItemType.CINDER_INGOT.id, rng.nextInt(3, 6)),
+                    ItemStack(ItemType.GOLD_INGOT.id, rng.nextInt(2, 4))
+                )
+                CreatureSpecies.TIDE_SOVEREIGN -> listOf(
+                    ItemStack(ItemType.ABYSSAL_CREST.id, 1),
+                    ItemStack(ItemType.TIDE_PEARL.id, rng.nextInt(3, 6)),
+                    ItemStack(ItemType.CORAL_PEARL.id, rng.nextInt(3, 6))
+                )
+                CreatureSpecies.VOIDWING -> listOf(
+                    ItemStack(ItemType.VOID_CROWN.id, 1),
+                    ItemStack(ItemType.VOID_SHARD.id, rng.nextInt(4, 7)),
+                    ItemStack(ItemType.CRYSTAL_SHARD.id, rng.nextInt(2, 4))
+                )
             }
         }
         return emptyList()
@@ -231,29 +414,34 @@ class CreatureManager(seed: Long) {
         difficulty: Difficulty,
         isSurvival: Boolean,
         maxCreatures: Int,
+        dimension: WorldDimension = WorldDimension.OVERLAND,
         biomeAt: (Int, Int) -> SurfaceBiome,
         nearestVillage: (Int, Int) -> StructureAnchor?,
         getBlock: (Int, Int, Int) -> BlockType,
-        onPlayerAttacked: (damage: Int, knockX: Float, knockZ: Float, attackerName: String) -> Unit
+        onPlayerAttacked: (damage: Int, knockX: Float, knockZ: Float, attackerName: String) -> Unit,
+        onBossEvent: (String) -> Unit = {}
     ) {
-        // Despawn far wildlife or hostiles on Peaceful
+        // Despawn far wildlife or non-boss hostiles on Peaceful
         creatures.removeAll { c ->
             val dx = c.x - playerX
             val dz = c.z - playerZ
-            val tooFar = dx * dx + dz * dz > 60f * 60f || c.y < -10f
-            val despawnHostile = c.species.disposition == CreatureDisposition.HOSTILE && difficulty == Difficulty.PEACEFUL
+            val limit = if (c.species.isBoss) 110f else 60f
+            val tooFar = dx * dx + dz * dz > limit * limit || (!c.species.isFlying && c.y < -10f)
+            val despawnHostile = !c.species.isBoss && c.species.disposition == CreatureDisposition.HOSTILE && difficulty == Difficulty.PEACEFUL
             tooFar || despawnHostile
         }
 
         spawnCooldown -= dt
         if (spawnCooldown <= 0f) {
             spawnCooldown = 2.0f
-            val village = nearestVillage(floor(playerX).toInt(), floor(playerZ).toInt())
-            if (village != null) {
-                ensureVillageNpcs(village, getBlock)
+            if (dimension == WorldDimension.OVERLAND) {
+                val village = nearestVillage(floor(playerX).toInt(), floor(playerZ).toInt())
+                if (village != null) {
+                    ensureVillageNpcs(village, getBlock)
+                }
             }
-            if (creatures.size < maxCreatures) {
-                trySpawnNear(playerX, playerY, playerZ, isNight, difficulty, biomeAt, getBlock)
+            if (creatures.count { !it.species.isBoss } < maxCreatures) {
+                trySpawnNear(playerX, playerY, playerZ, isNight, difficulty, dimension, biomeAt, getBlock)
             }
         }
 
@@ -265,20 +453,55 @@ class CreatureManager(seed: Long) {
             val dzP = playerZ - c.z
             val distSqP = dxP * dxP + dzP * dzP
 
-            // Hostile detection & melee attack
+            // Hostile / Boss detection, special telegraph, and melee attack
             if (c.species.disposition == CreatureDisposition.HOSTILE && isSurvival && difficulty != Difficulty.PEACEFUL) {
-                if (distSqP <= 13f * 13f && absDy(playerY, c.y) < 5f) {
+                val detectRange = if (c.species.isBoss) 28f else 13f
+                val detectVert = if (c.species.isBoss) 14f else 5f
+                if (distSqP <= detectRange * detectRange && absDy(playerY, c.y) < detectVert) {
                     c.aiState = CreatureAiState.CHASE
-                    c.stateTimer = 2.0f
+                    c.stateTimer = 2.5f
                     c.yawRad = atan2(dxP, -dzP)
-                    if (distSqP <= 1.75f * 1.75f && absDy(playerY, c.y) <= 1.8f && c.attackCooldown <= 0f) {
-                        c.attackCooldown = 1.35f
-                        val dmg = (2f * difficulty.damageMultiplier).toInt().coerceAtLeast(1)
+
+                    // Boss Special Attack Cycle
+                    if (c.species.isBoss) {
+                        if (c.chargeWindup > 0f) {
+                            c.chargeWindup -= dt
+                            if (c.chargeWindup <= 0f) {
+                                c.chargeWindup = 0f
+                                val len = sqrt(distSqP).coerceAtLeast(0.01f)
+                                // Surge forward toward player
+                                c.vx = (dxP / len) * c.species.activeSpeed * 1.9f
+                                c.vz = (dzP / len) * c.species.activeSpeed * 1.9f
+                                if (distSqP <= 4.8f * 4.8f && absDy(playerY, c.y) <= 3.6f) {
+                                    val phaseBonus = if (c.isPhase2) 2 else 0
+                                    val specDmg = ((c.species.baseDamage + 2 + phaseBonus) * difficulty.damageMultiplier)
+                                        .toInt().coerceAtLeast(2)
+                                    onPlayerAttacked(specDmg, (dxP / len) * 1.45f, (dzP / len) * 1.45f, c.species.displayName)
+                                }
+                                onBossEvent("${c.species.displayName} unleashes ${c.species.specialAttackName}!")
+                            }
+                        } else {
+                            c.specialCooldown -= dt
+                            if (c.specialCooldown <= 0f && distSqP <= 12f * 12f) {
+                                c.chargeWindup = 0.85f
+                                c.specialCooldown = if (c.isPhase2) 4.4f else 6.6f
+                                onBossEvent("${c.species.displayName} channels ${c.species.specialAttackName}!")
+                            }
+                        }
+                    }
+
+                    val meleeReach = if (c.species.isBoss) 2.55f else 1.75f
+                    val meleeVert = if (c.species.isBoss) 2.6f else 1.8f
+                    if (distSqP <= meleeReach * meleeReach && absDy(playerY, c.y) <= meleeVert && c.attackCooldown <= 0f) {
+                        c.attackCooldown = if (c.isPhase2) 1.0f else 1.35f
+                        val phaseBonus = if (c.isPhase2) 1 else 0
+                        val dmg = ((c.species.baseDamage + phaseBonus) * difficulty.damageMultiplier).toInt().coerceAtLeast(1)
                         val len = sqrt(distSqP).coerceAtLeast(0.01f)
                         onPlayerAttacked(dmg, dxP / len, dzP / len, c.species.displayName)
                     }
                 } else if (c.aiState == CreatureAiState.CHASE) {
                     c.aiState = CreatureAiState.WANDER
+                    c.chargeWindup = 0f
                 }
             }
 
@@ -321,21 +544,23 @@ class CreatureManager(seed: Long) {
                 }
             }
 
-            val targetSpeed = when (c.aiState) {
+            val enrageMult = if (c.isPhase2) 1.24f else 1.0f
+            val baseTargetSpeed = when (c.aiState) {
                 CreatureAiState.IDLE -> 0f
                 CreatureAiState.WANDER -> c.species.wanderSpeed
-                CreatureAiState.FLEE, CreatureAiState.CHASE -> c.species.activeSpeed
+                CreatureAiState.FLEE, CreatureAiState.CHASE -> c.species.activeSpeed * enrageMult
             }
+            val targetSpeed = if (c.chargeWindup > 0f) baseTargetSpeed * 0.28f else baseTargetSpeed
 
             if (targetSpeed > 0f) {
                 val fx = sin(c.yawRad)
                 val fz = -cos(c.yawRad)
-                if (!c.species.isAquatic) {
+                if (!c.species.isAquatic && !c.species.isFlying) {
                     val aheadX = floor(c.x + fx * 1.4f).toInt()
                     val aheadZ = floor(c.z + fz * 1.4f).toInt()
                     val aheadGround = getBlock(aheadX, floor(c.y - 0.5f).toInt(), aheadZ)
                     if (aheadGround.isLiquid) c.yawRad += 1.9f
-                } else {
+                } else if (c.species.isAquatic && !c.species.isBoss) {
                     val aheadX = floor(c.x + fx * 1.2f).toInt()
                     val aheadZ = floor(c.z + fz * 1.2f).toInt()
                     if (!getBlock(aheadX, floor(c.y + 0.2f).toInt(), aheadZ).isLiquid) {
@@ -349,11 +574,24 @@ class CreatureManager(seed: Long) {
                 c.vz *= (1f - 8f * dt).coerceAtLeast(0f)
             }
 
-            if (c.species.isAquatic) {
+            if (c.species.isFlying) {
+                val desiredY = if (c.aiState == CreatureAiState.CHASE) {
+                    (playerY + 1.9f).coerceIn(28f, ChunkData.CHUNK_HEIGHT - 12f)
+                } else {
+                    (playerY + 4.0f).coerceIn(36f, ChunkData.CHUNK_HEIGHT - 12f)
+                }
+                c.vy += (((desiredY - c.y) * 2.4f).coerceIn(-4.5f, 4.5f) - c.vy) * (5f * dt).coerceAtMost(1f)
+            } else if (c.species.isAquatic) {
                 val curBlock = getBlock(floor(c.x).toInt(), floor(c.y + 0.2f).toInt(), floor(c.z).toInt())
-                c.vy = if (curBlock.isLiquid) {
-                    val targetY = ChunkData.SEA_LEVEL - 2.2f
-                    ((targetY - c.y) * 1.6f).coerceIn(-1.5f, 1.5f)
+                c.vy = if (curBlock == BlockType.WATER) {
+                    val desiredSea = if (c.species.isBoss && c.aiState == CreatureAiState.CHASE) {
+                        playerY
+                    } else if (dimension == WorldDimension.DROWNED_KINGDOM) {
+                        DimensionGenerators.DROWNED_SEA_LEVEL - 4.5f
+                    } else {
+                        ChunkData.SEA_LEVEL - 2.2f
+                    }
+                    ((desiredSea - c.y) * 1.8f).coerceIn(-2.2f, 2.2f)
                 } else {
                     (c.vy - 18f * dt).coerceAtLeast(-16f)
                 }
@@ -490,6 +728,7 @@ class CreatureManager(seed: Long) {
         playerZ: Float,
         isNight: Boolean,
         difficulty: Difficulty,
+        dimension: WorldDimension,
         biomeAt: (Int, Int) -> SurfaceBiome,
         getBlock: (Int, Int, Int) -> BlockType
     ) {
@@ -497,6 +736,78 @@ class CreatureManager(seed: Long) {
         val dist = 12f + rng.nextFloat() * 22f
         val wx = floor(playerX + cos(angle) * dist).toInt()
         val wz = floor(playerZ + sin(angle) * dist).toInt()
+
+        when (dimension) {
+            WorldDimension.ASHEN_DEPTHS -> {
+                if (difficulty == Difficulty.PEACEFUL) return
+                for (y in (ChunkData.CHUNK_HEIGHT - 14) downTo (DimensionGenerators.MAGMA_LEVEL + 1)) {
+                    val b = getBlock(wx, y, wz)
+                    if (b == BlockType.ASH_SOIL || b == BlockType.BASALT || b == BlockType.SLATE_TILES) {
+                        if (getBlock(wx, y + 1, wz) == BlockType.AIR && getBlock(wx, y + 2, wz) == BlockType.AIR) {
+                            creatures.add(
+                                CreatureEntity(
+                                    id = nextId++,
+                                    species = CreatureSpecies.ASH_STALKER,
+                                    x = wx + 0.5f,
+                                    y = (y + 1).toFloat(),
+                                    z = wz + 0.5f,
+                                    yawRad = rng.nextFloat() * 2f * PI.toFloat()
+                                )
+                            )
+                        }
+                        return
+                    }
+                    if (b.isSolid || b.isLiquid) break
+                }
+                return
+            }
+            WorldDimension.VOID_EXPANSE -> {
+                if (difficulty == Difficulty.PEACEFUL) return
+                for (y in (ChunkData.CHUNK_HEIGHT - 14) downTo 36) {
+                    val b = getBlock(wx, y, wz)
+                    if (b == BlockType.ASTRAL_TURF || b == BlockType.VOID_STONE) {
+                        if (getBlock(wx, y + 1, wz) == BlockType.AIR && getBlock(wx, y + 2, wz) == BlockType.AIR) {
+                            creatures.add(
+                                CreatureEntity(
+                                    id = nextId++,
+                                    species = CreatureSpecies.VOID_DRIFTER,
+                                    x = wx + 0.5f,
+                                    y = (y + 1).toFloat(),
+                                    z = wz + 0.5f,
+                                    yawRad = rng.nextFloat() * 2f * PI.toFloat()
+                                )
+                            )
+                        }
+                        return
+                    }
+                    if (b.isSolid) break
+                }
+                return
+            }
+            WorldDimension.DROWNED_KINGDOM -> {
+                val swimY = DimensionGenerators.DROWNED_SEA_LEVEL - rng.nextInt(3, 12)
+                if (getBlock(wx, swimY, wz) == BlockType.WATER && getBlock(wx, swimY + 1, wz) == BlockType.WATER) {
+                    val species = if (difficulty != Difficulty.PEACEFUL && rng.nextInt(5) < 2) {
+                        CreatureSpecies.TIDE_SERPENT
+                    } else {
+                        CreatureSpecies.REEFFISH
+                    }
+                    creatures.add(
+                        CreatureEntity(
+                            id = nextId++,
+                            species = species,
+                            x = wx + 0.5f,
+                            y = swimY.toFloat(),
+                            z = wz + 0.5f,
+                            yawRad = rng.nextFloat() * 2f * PI.toFloat()
+                        )
+                    )
+                }
+                return
+            }
+            WorldDimension.OVERLAND -> Unit
+        }
+
         val biome = biomeAt(wx, wz)
 
         if (biome == SurfaceBiome.OCEAN) {

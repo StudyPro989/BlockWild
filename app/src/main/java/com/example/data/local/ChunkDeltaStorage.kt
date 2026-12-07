@@ -6,36 +6,73 @@ import com.example.engine.crafting.ContainerManager
 import com.example.engine.crafting.FurnaceState
 import com.example.engine.player.ItemStack
 import com.example.engine.world.ChunkCoord
+import com.example.engine.world.WorldDimension
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 
+data class SavedPlayerPose(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val yawRad: Float,
+    val pitchRad: Float
+)
+
+data class SavedDimensionState(
+    val activeDimension: WorldDimension = WorldDimension.OVERLAND,
+    val poses: Map<WorldDimension, SavedPlayerPose> = emptyMap()
+)
+
 /**
- * Stores modified block deltas per chunk in compact binary files,
- * plus placed chests and furnaces per world.
+ * Stores modified block deltas per chunk & per dimension in compact binary files,
+ * plus placed chests, furnaces, and per-dimension player travel coordinates.
  */
 class ChunkDeltaStorage(private val rootFilesDir: File) {
 
     private fun worldDir(worldId: String): File =
         File(File(rootFilesDir, "worlds"), worldId)
 
-    private fun chunkDir(worldId: String): File =
+    private fun legacyChunkDir(worldId: String): File =
         File(worldDir(worldId), "chunks")
 
-    private fun chunkFile(worldId: String, coord: ChunkCoord): File =
-        File(chunkDir(worldId), "c_${coord.cx}_${coord.cz}.bin")
+    private fun chunkDir(worldId: String, dimension: WorldDimension): File =
+        if (dimension == WorldDimension.OVERLAND) {
+            legacyChunkDir(worldId)
+        } else {
+            File(File(worldDir(worldId), "dimensions"), dimension.id).let { File(it, "chunks") }
+        }
 
-    private fun containersFile(worldId: String): File =
-        File(worldDir(worldId), "containers.dat")
+    private fun chunkFile(worldId: String, dimension: WorldDimension, coord: ChunkCoord): File =
+        File(chunkDir(worldId, dimension), "c_${coord.cx}_${coord.cz}.bin")
+
+    private fun containersFile(worldId: String, dimension: WorldDimension): File =
+        if (dimension == WorldDimension.OVERLAND) {
+            File(worldDir(worldId), "containers.dat")
+        } else {
+            File(worldDir(worldId), "containers_${dimension.id}.dat")
+        }
+
+    private fun dimensionsFile(worldId: String): File =
+        File(worldDir(worldId), "dimensions.dat")
 
     fun saveChunkDeltas(worldId: String, coord: ChunkCoord, deltas: Map<Int, Byte>) {
+        saveChunkDeltas(worldId, WorldDimension.OVERLAND, coord, deltas)
+    }
+
+    fun saveChunkDeltas(
+        worldId: String,
+        dimension: WorldDimension,
+        coord: ChunkCoord,
+        deltas: Map<Int, Byte>
+    ) {
         if (deltas.isEmpty()) return
-        val dir = chunkDir(worldId)
+        val dir = chunkDir(worldId, dimension)
         if (!dir.exists()) dir.mkdirs()
 
-        val target = chunkFile(worldId, coord)
+        val target = chunkFile(worldId, dimension, coord)
         val tmp = File(dir, "${target.name}.tmp")
 
         DataOutputStream(BufferedOutputStream(tmp.outputStream())).use { out ->
@@ -53,7 +90,15 @@ class ChunkDeltaStorage(private val rootFilesDir: File) {
     }
 
     fun loadChunkDeltas(worldId: String, coord: ChunkCoord): Map<Int, Byte> {
-        val file = chunkFile(worldId, coord)
+        return loadChunkDeltas(worldId, WorldDimension.OVERLAND, coord)
+    }
+
+    fun loadChunkDeltas(
+        worldId: String,
+        dimension: WorldDimension,
+        coord: ChunkCoord
+    ): Map<Int, Byte> {
+        val file = chunkFile(worldId, dimension, coord)
         if (!file.exists()) return emptyMap()
         return try {
             DataInputStream(BufferedInputStream(file.inputStream())).use { inp ->
@@ -76,10 +121,14 @@ class ChunkDeltaStorage(private val rootFilesDir: File) {
     }
 
     fun saveContainers(worldId: String, manager: ContainerManager) {
+        saveContainers(worldId, WorldDimension.OVERLAND, manager)
+    }
+
+    fun saveContainers(worldId: String, dimension: WorldDimension, manager: ContainerManager) {
         val dir = worldDir(worldId)
         if (!dir.exists()) dir.mkdirs()
-        val target = containersFile(worldId)
-        val tmp = File(dir, "containers.dat.tmp")
+        val target = containersFile(worldId, dimension)
+        val tmp = File(dir, "${target.name}.tmp")
 
         DataOutputStream(BufferedOutputStream(tmp.outputStream())).use { out ->
             out.writeInt(CONTAINER_MAGIC)
@@ -117,7 +166,11 @@ class ChunkDeltaStorage(private val rootFilesDir: File) {
     }
 
     fun loadContainers(worldId: String, manager: ContainerManager) {
-        val file = containersFile(worldId)
+        loadContainers(worldId, WorldDimension.OVERLAND, manager)
+    }
+
+    fun loadContainers(worldId: String, dimension: WorldDimension, manager: ContainerManager) {
+        val file = containersFile(worldId, dimension)
         if (!file.exists()) return
         try {
             DataInputStream(BufferedInputStream(file.inputStream())).use { inp ->
@@ -156,6 +209,58 @@ class ChunkDeltaStorage(private val rootFilesDir: File) {
         }
     }
 
+    fun saveDimensionState(worldId: String, state: SavedDimensionState) {
+        val dir = worldDir(worldId)
+        if (!dir.exists()) dir.mkdirs()
+        val target = dimensionsFile(worldId)
+        val tmp = File(dir, "dimensions.dat.tmp")
+        DataOutputStream(BufferedOutputStream(tmp.outputStream())).use { out ->
+            out.writeInt(DIM_MAGIC)
+            out.writeShort(VERSION)
+            out.writeUTF(state.activeDimension.id)
+            out.writeInt(state.poses.size)
+            for ((dim, pose) in state.poses) {
+                out.writeUTF(dim.id)
+                out.writeFloat(pose.x)
+                out.writeFloat(pose.y)
+                out.writeFloat(pose.z)
+                out.writeFloat(pose.yawRad)
+                out.writeFloat(pose.pitchRad)
+            }
+            out.flush()
+        }
+        if (target.exists()) target.delete()
+        tmp.renameTo(target)
+    }
+
+    fun loadDimensionState(worldId: String): SavedDimensionState {
+        val file = dimensionsFile(worldId)
+        if (!file.exists()) return SavedDimensionState()
+        return try {
+            DataInputStream(BufferedInputStream(file.inputStream())).use { inp ->
+                if (inp.readInt() != DIM_MAGIC) return SavedDimensionState()
+                if (inp.readShort().toInt() != VERSION) return SavedDimensionState()
+                val active = WorldDimension.fromId(inp.readUTF())
+                val count = inp.readInt()
+                val map = mutableMapOf<WorldDimension, SavedPlayerPose>()
+                for (i in 0 until count) {
+                    val dim = WorldDimension.fromId(inp.readUTF())
+                    val pose = SavedPlayerPose(
+                        x = inp.readFloat(),
+                        y = inp.readFloat(),
+                        z = inp.readFloat(),
+                        yawRad = inp.readFloat(),
+                        pitchRad = inp.readFloat()
+                    )
+                    map[dim] = pose
+                }
+                SavedDimensionState(active, map)
+            }
+        } catch (_: Exception) {
+            SavedDimensionState()
+        }
+    }
+
     private fun writeStack(out: DataOutputStream, stack: ItemStack?) {
         if (stack == null) {
             out.writeInt(-1)
@@ -184,6 +289,7 @@ class ChunkDeltaStorage(private val rootFilesDir: File) {
     companion object {
         private const val MAGIC = 0x42574344 // "BWCD"
         private const val CONTAINER_MAGIC = 0x42574354 // "BWCT"
+        private const val DIM_MAGIC = 0x4257444D // "BWDM"
         private const val VERSION = 1
     }
 }

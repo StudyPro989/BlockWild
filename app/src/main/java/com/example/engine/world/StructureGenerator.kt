@@ -13,7 +13,8 @@ enum class StructureType(val displayName: String) {
     DESERT_RUINS("Sunstone Ruins"),
     FOREST_CABIN("Timber Cabin"),
     MOUNTAIN_WATCHTOWER("Highland Watchtower"),
-    OCEAN_RUINS("Sunken Shrine")
+    OCEAN_RUINS("Sunken Shrine"),
+    PORTAL_SHRINE("Gateway Shrine")
 }
 
 data class StructureAnchor(
@@ -103,7 +104,9 @@ object StructureGenerator {
             SurfaceBiome.FOREST -> if (((h ushr 22) and 3L) == 0L) StructureType.ANCIENT_TEMPLE else if (((h ushr 22) and 1L) == 0L) StructureType.FRONTIER_VILLAGE else StructureType.FOREST_CABIN
             SurfaceBiome.PINE_HIGHLANDS -> if (centerH >= 58) StructureType.MOUNTAIN_WATCHTOWER else StructureType.FOREST_CABIN
             SurfaceBiome.PLAINS, SurfaceBiome.SWAMP, SurfaceBiome.MUSHROOM_FOREST -> {
-                if (((h ushr 20) and 3L) != 0L) StructureType.FRONTIER_VILLAGE else StructureType.FOREST_CABIN
+                if (((h ushr 20) and 7L) == 0L) StructureType.PORTAL_SHRINE
+                else if (((h ushr 20) and 3L) != 0L) StructureType.FRONTIER_VILLAGE
+                else StructureType.FOREST_CABIN
             }
         }
 
@@ -114,6 +117,7 @@ object StructureGenerator {
             StructureType.FOREST_CABIN -> 4
             StructureType.MOUNTAIN_WATCHTOWER -> 4
             StructureType.OCEAN_RUINS -> 4
+            StructureType.PORTAL_SHRINE -> 4
         }
 
         val h1 = generator.sampleHeight(ax - span, az - span)
@@ -318,6 +322,7 @@ object StructureGenerator {
                 setWorld(cx, by + 4, cz, BlockType.AMBER_CRYSTAL)
                 setWorld(cx - 2, by + 1, cz - 2, BlockType.LANTERN)
                 setWorld(cx + 2, by + 1, cz - 2, BlockType.LANTERN)
+                setWorld(cx, by + 1, cz - 2, BlockType.ELDER_ALTAR)
                 addChest(cx, by + 1, cz, anchor.seedHash)
             }
 
@@ -381,6 +386,29 @@ object StructureGenerator {
                 }
                 setWorld(cx, by, cz - 1, BlockType.CRYSTAL_CLUSTER)
                 addChest(cx, by, cz + 1, anchor.seedHash)
+            }
+
+            StructureType.PORTAL_SHRINE -> {
+                val portalBlock = when ((anchor.seedHash ushr 24) % 3L) {
+                    0L -> BlockType.ASHEN_PORTAL
+                    1L -> BlockType.DROWNED_PORTAL
+                    else -> BlockType.VOID_PORTAL
+                }
+                for (dx in -3..3) {
+                    for (dz in -3..3) {
+                        fillFoundation(cx + dx, by - 1, cz + dz, BlockType.ANCIENT_STONE, 5)
+                        setWorld(cx + dx, by - 1, cz + dz, BlockType.ANCIENT_STONE)
+                        for (dy in 0..4) setWorld(cx + dx, by + dy, cz + dz, BlockType.AIR)
+                    }
+                }
+                for (px in listOf(-2, 2)) {
+                    for (pz in listOf(-2, 2)) {
+                        for (dy in 0..2) setWorld(cx + px, by + dy, cz + pz, BlockType.STONE_BRICKS)
+                        setWorld(cx + px, by + 3, cz + pz, BlockType.LANTERN)
+                    }
+                }
+                setWorld(cx, by, cz, portalBlock)
+                addChest(cx, by, cz + 2, anchor.seedHash)
             }
         }
     }
@@ -479,6 +507,12 @@ object StructureGenerator {
                 ItemStack(ItemType.CORAL_PEARL.id, rng.nextInt(3, 7)),
                 ItemStack(ItemType.CRYSTAL_SHARD.id, rng.nextInt(2, 4)),
                 ItemStack(ItemType.GOLD_INGOT.id, rng.nextInt(1, 3))
+            )
+            StructureType.PORTAL_SHRINE -> listOf(
+                ItemStack(ItemType.AMBER_SHARD.id, rng.nextInt(2, 4)),
+                ItemStack(ItemType.CRYSTAL_SHARD.id, rng.nextInt(1, 3)),
+                ItemStack(BlockType.LANTERN.id.toInt(), 2),
+                ItemStack(ItemType.COOKED_MEAT.id, rng.nextInt(2, 4))
             )
         }
     }

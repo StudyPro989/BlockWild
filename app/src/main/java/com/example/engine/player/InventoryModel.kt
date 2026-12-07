@@ -99,7 +99,7 @@ class PlayerInventory(
     fun consumeFromSlot(slotIndex: Int, isCreative: Boolean): BlockType? {
         val stack = getSlot(slotIndex) ?: return null
         val block = stack.blockType ?: return null
-        if (block == BlockType.AIR || block == BlockType.WATER) return null
+        if (block == BlockType.AIR || block.isLiquid) return null
         if (!isCreative) {
             val nextCount = stack.count - 1
             slots[slotIndex] = if (nextCount > 0) stack.copy(count = nextCount) else null

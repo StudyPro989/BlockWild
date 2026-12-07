@@ -18,13 +18,18 @@ enum class SurfaceBiome(val displayName: String) {
     SNOW_MOUNTAINS("Snow Mountains")
 }
 
-class WorldGenerator(val seed: Long) {
+class WorldGenerator(
+    val seed: Long,
+    val dimension: WorldDimension = WorldDimension.OVERLAND
+) {
     private val terrainNoise = SeededNoise(seed)
     private val detailNoise = SeededNoise(seed xor 0x3A17B5C9L)
     private val caveNoise = SeededNoise(seed xor -0x61239845L)
     private val biomeNoise = SeededNoise(seed xor 0x1F8E3D2AL)
+    private val dimensionGen = if (dimension == WorldDimension.OVERLAND) null else DimensionGenerators(seed, dimension)
 
     fun generateChunk(chunk: ChunkData): Pair<List<ChestLootPlacement>, List<StructureAnchor>> {
+        dimensionGen?.let { return it.generateChunk(chunk) }
         val baseX = chunk.coord.cx * ChunkData.CHUNK_SIZE
         val baseZ = chunk.coord.cz * ChunkData.CHUNK_SIZE
 
@@ -67,11 +72,13 @@ class WorldGenerator(val seed: Long) {
     }
 
     fun biomeLabelAt(wx: Int, wz: Int): String {
+        dimensionGen?.let { return it.biomeLabelAt(wx, wz) }
         val h = sampleHeight(wx, wz)
         return sampleBiome(wx, wz, h).displayName
     }
 
     fun findSafeSpawnY(wx: Int, wz: Int): Int {
+        dimensionGen?.let { return it.findSafeSpawnY(wx, wz) }
         val h = sampleHeight(wx, wz)
         return max(h, ChunkData.SEA_LEVEL) + 2
     }
