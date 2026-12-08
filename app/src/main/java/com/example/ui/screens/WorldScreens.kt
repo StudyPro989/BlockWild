@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.AlertDialog
@@ -114,6 +115,7 @@ fun ScreenTopBar(
 
 @Composable
 fun CreateWorldScreen(
+    submitLabel: String? = null,
     onBack: () -> Unit,
     onCreateWorld: (name: String, seed: String, mode: GameMode, difficulty: Difficulty) -> Unit
 ) {
@@ -271,7 +273,7 @@ fun CreateWorldScreen(
                     ) {
                         Icon(Icons.Filled.Explore, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.launch_world), style = MaterialTheme.typography.labelLarge)
+                        Text(submitLabel ?: stringResource(R.string.launch_world), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -285,6 +287,7 @@ fun MyWorldsScreen(
     onBack: () -> Unit,
     onCreateWorld: () -> Unit,
     onPlayWorld: (String) -> Unit,
+    onHostWorld: ((String) -> Unit)? = null,
     onRenameWorld: (String, String) -> Unit,
     onDeleteWorld: (String) -> Unit
 ) {
@@ -418,6 +421,19 @@ fun MyWorldsScreen(
                                 ) {
                                     Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete), tint = CrimsonHeart)
                                 }
+                                if (onHostWorld != null) {
+                                    OutlinedButton(
+                                        onClick = { onHostWorld(world.worldId) },
+                                        border = BorderStroke(1.dp, SunlitAmber.copy(alpha = 0.7f)),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("host_world_${world.worldId}")
+                                    ) {
+                                        Icon(Icons.Filled.Lan, contentDescription = null, tint = SunlitAmber, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Host", color = SunlitAmber)
+                                    }
+                                }
                                 Button(
                                     onClick = { onPlayWorld(world.worldId) },
                                     colors = ButtonDefaults.buttonColors(containerColor = MossEmerald),
@@ -516,15 +532,15 @@ fun AboutScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("PHASES 1 – 6 — IMPLEMENTED", style = MaterialTheme.typography.labelSmall, color = MossEmerald)
-                    Text("Engine, Bosses, Audio & Weather", style = MaterialTheme.typography.titleLarge)
+                    Text("PHASES 1 – 7 — IMPLEMENTED", style = MaterialTheme.typography.labelSmall, color = MossEmerald)
+                    Text("Engine, Bosses, Audio & Same-Wi-Fi LAN", style = MaterialTheme.typography.titleLarge)
                     Text(
                         "• OpenGL ES 3.0 chunks with greedy meshing, frustum culling & deep fog\n" +
                             "• 10 Overland Biomes, Crystal Caves, Coral Reefs, Villages & Gateway Shrines\n" +
                             "• Ashen Depths, Void Expanse & Drowned Kingdom dimensions with Portals\n" +
                             "• Elderroot, Cinder Titan, Tide Sovereign & Voidwing bosses with Altars & Relics\n" +
                             "• Procedural SFX & adaptive ambient audio, dynamic weather & 3D particle bursts\n" +
-                            "• Minecraft-style Crafting, Chests, Furnaces, Player Skins & Room persistence",
+                            "• Same-Wi-Fi LAN multiplayer with live pose, skin, block sync & quick chat",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedLichen
                     )
@@ -540,10 +556,12 @@ fun AboutScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("UPCOMING PHASE — PLANNED", style = MaterialTheme.typography.labelSmall, color = SunlitAmber)
-                    Text("Expansion Roadmap", style = MaterialTheme.typography.titleLarge)
+                    Text("ALL 7 PHASES COMPLETE", style = MaterialTheme.typography.labelSmall, color = SunlitAmber)
+                    Text("Console & Local Wi-Fi Architecture", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "• Phase 7: Multiplayer architecture & online world synchronization",
+                        "• Phase 7 enforces strict Same-Wi-Fi IPv4 subnet verification (cellular/WAN blocked)\n" +
+                            "• Real-time 3D teammate avatars with custom skins & 3D weapon viewmodels\n" +
+                            "• Full dual-stick gamepad, trigger & TV HUD support + Minecraft-style crafting",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedLichen
                     )

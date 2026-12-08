@@ -82,6 +82,18 @@ object WeaponModels3D {
             shaftColor = 0xFF3A2B28L,
             emissiveTips = true
         )
+        ItemType.FLINTLOCK_PISTOL -> flintlockPistolModel()
+        ItemType.REVOLVER -> revolverModel()
+        ItemType.SHOTGUN -> shotgunModel()
+        ItemType.SMG -> smgModel()
+        ItemType.ASSAULT_RIFLE -> assaultRifleModel()
+        ItemType.SNIPER_RIFLE -> sniperRifleModel()
+        ItemType.LMG -> lmgModel()
+        ItemType.GRENADE_LAUNCHER -> grenadeLauncherModel()
+        ItemType.ROCKET_LAUNCHER -> rocketLauncherModel()
+        ItemType.FLAMETHROWER -> flamethrowerModel()
+        ItemType.PLASMA_RIFLE -> plasmaRifleModel()
+        ItemType.LASER_RAYGUN -> laserRaygunModel()
         else -> emptyList()
     }
 
@@ -228,5 +240,118 @@ object WeaponModels3D {
         // Right arched pick arm + tip
         VoxelBoxPart(0.11f, 0.21f, 0f, 0.11f, 0.052f, 0.048f, headColor, rz = -16f),
         VoxelBoxPart(0.19f, 0.16f, 0f, 0.075f, 0.038f, 0.036f, tipColor, rz = -30f, emissive = emissiveTips)
+    )
+
+    // Firearm local axes: +Y = barrel forward toward muzzle, +Z = top (sights/scope), -Z = bottom (grip/mag)
+    private fun flintlockPistolModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.04f, -0.09f, 0.046f, 0.072f, 0.17f, 0xFF7D522DL, rx = 18f), // Curved wood grip
+        VoxelBoxPart(0f, -0.06f, -0.17f, 0.054f, 0.052f, 0.042f, 0xFFC79C3EL),           // Brass pommel
+        VoxelBoxPart(0f, 0.09f, 0.02f, 0.052f, 0.24f, 0.056f, 0xFF8C5F36L),              // Wooden stock body
+        VoxelBoxPart(0f, 0.18f, 0.055f, 0.042f, 0.30f, 0.042f, 0xFF6B7075L),             // Steel barrel
+        VoxelBoxPart(0.032f, 0.06f, 0.062f, 0.020f, 0.055f, 0.046f, 0xFFD9B24CL),        // Brass flintlock hammer
+        VoxelBoxPart(0f, 0.31f, 0.062f, 0.052f, 0.040f, 0.052f, 0xFFC79C3EL)             // Flared muzzle collar
+    )
+
+    private fun revolverModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.03f, -0.09f, 0.046f, 0.070f, 0.16f, 0xFF6B4223L, rx = 16f), // Hardwood grip
+        VoxelBoxPart(0f, 0.03f, -0.03f, 0.024f, 0.058f, 0.042f, 0xFF3E4246L),            // Trigger guard
+        VoxelBoxPart(0f, 0.09f, 0.025f, 0.052f, 0.19f, 0.058f, 0xFFA2A8AEL),             // Steel frame
+        VoxelBoxPart(0f, 0.095f, 0.040f, 0.088f, 0.095f, 0.088f, 0xFF6D747AL),           // 6-shot revolving cylinder
+        VoxelBoxPart(0f, 0.25f, 0.055f, 0.042f, 0.24f, 0.048f, 0xFFB8BFC4L),             // Heavy ribbed barrel
+        VoxelBoxPart(0f, 0.35f, 0.088f, 0.018f, 0.032f, 0.022f, 0xFFD9B24CL)             // Gold front sight blade
+    )
+
+    private fun shotgunModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.15f, -0.03f, 0.052f, 0.22f, 0.095f, 0xFF7D4B28L, rx = 8f),  // Wooden buttstock
+        VoxelBoxPart(0f, 0.02f, -0.01f, 0.058f, 0.18f, 0.078f, 0xFF3A3E42L),             // Steel receiver
+        VoxelBoxPart(-0.022f, 0.26f, 0.045f, 0.034f, 0.38f, 0.034f, 0xFF8C949AL),        // Left barrel
+        VoxelBoxPart(0.022f, 0.26f, 0.045f, 0.034f, 0.38f, 0.034f, 0xFF8C949AL),         // Right barrel
+        VoxelBoxPart(0f, 0.22f, 0.006f, 0.064f, 0.16f, 0.046f, 0xFF9E6438L),             // Ribbed wood pump foregrip
+        VoxelBoxPart(0f, 0.43f, 0.072f, 0.018f, 0.026f, 0.018f, 0xFFE3B644L)             // Brass bead sight
+    )
+
+    private fun smgModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.11f, 0.02f, 0.036f, 0.14f, 0.032f, 0xFF474C52L),             // Compact folding wire stock
+        VoxelBoxPart(0f, -0.01f, -0.08f, 0.046f, 0.068f, 0.14f, 0xFF282C30L, rx = 12f),  // Pistol grip
+        VoxelBoxPart(0f, 0.11f, 0.025f, 0.062f, 0.24f, 0.074f, 0xFF4F565CL),             // Compact stamped upper
+        VoxelBoxPart(0f, 0.15f, -0.10f, 0.040f, 0.052f, 0.18f, 0xFF2E3236L, rx = -8f),   // Extended stick magazine
+        VoxelBoxPart(0f, 0.28f, 0.032f, 0.036f, 0.16f, 0.036f, 0xFF848B92L),             // Perforated shroud & muzzle
+        VoxelBoxPart(0f, 0.12f, 0.076f, 0.036f, 0.07f, 0.034f, 0xFF45E8DCL, emissive = true) // Reflex holo reticle
+    )
+
+    private fun assaultRifleModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.15f, -0.01f, 0.052f, 0.21f, 0.090f, 0xFF42484CL),            // Tactical carbine stock
+        VoxelBoxPart(0f, 0.00f, -0.075f, 0.046f, 0.065f, 0.13f, 0xFF2C3034L, rx = 14f),  // Ergonomic grip
+        VoxelBoxPart(0f, 0.13f, 0.025f, 0.064f, 0.30f, 0.078f, 0xFF565E64L),             // Picatinny upper receiver
+        VoxelBoxPart(0f, 0.16f, -0.085f, 0.044f, 0.072f, 0.15f, 0xFF9C7A34L, rx = -14f), // Curved brass-accented mag
+        VoxelBoxPart(0f, 0.34f, 0.034f, 0.036f, 0.22f, 0.036f, 0xFF8C9298L),             // Carbine barrel + flash hider
+        VoxelBoxPart(0f, 0.13f, 0.080f, 0.042f, 0.11f, 0.038f, 0xFFC77346L)              // Top rail sight mount
+    )
+
+    private fun sniperRifleModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.17f, -0.015f, 0.054f, 0.24f, 0.095f, 0xFF475744L),           // Olive marksman buttstock
+        VoxelBoxPart(0f, 0.02f, -0.07f, 0.044f, 0.062f, 0.12f, 0xFF2B302AL, rx = 12f),   // Bolt-action grip
+        VoxelBoxPart(0f, 0.16f, 0.020f, 0.060f, 0.32f, 0.072f, 0xFF556652L),             // Chassis receiver
+        VoxelBoxPart(0f, 0.44f, 0.032f, 0.034f, 0.34f, 0.034f, 0xFF8A9196L),             // Long precision barrel
+        VoxelBoxPart(0f, 0.16f, 0.088f, 0.044f, 0.22f, 0.044f, 0xFF23272AL),             // Long magnified scope tube
+        VoxelBoxPart(0f, 0.27f, 0.088f, 0.050f, 0.020f, 0.050f, 0xFF56E8E2L, emissive = true), // Glowing scope objective lens
+        VoxelBoxPart(0f, 0.36f, -0.045f, 0.095f, 0.030f, 0.075f, 0xFF363A3EL)            // Folded front bipod legs
+    )
+
+    private fun lmgModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.14f, -0.01f, 0.058f, 0.20f, 0.10f, 0xFF3E453CL),             // Heavy reinforced stock
+        VoxelBoxPart(0f, 0.01f, -0.07f, 0.048f, 0.065f, 0.12f, 0xFF282C2AL),             // Saw grip
+        VoxelBoxPart(0f, 0.16f, 0.025f, 0.082f, 0.32f, 0.088f, 0xFF586155L),             // Wide feed-tray receiver
+        VoxelBoxPart(0f, 0.16f, -0.080f, 0.13f, 0.13f, 0.11f, 0xFF425438L),              // Olive box ammo drum
+        VoxelBoxPart(0.065f, 0.15f, 0.015f, 0.030f, 0.08f, 0.055f, 0xFFE3B644L),         // Brass ammo belt link
+        VoxelBoxPart(0f, 0.40f, 0.034f, 0.048f, 0.28f, 0.048f, 0xFF7D8488L),             // Fluted cooling barrel
+        VoxelBoxPart(0f, 0.16f, 0.092f, 0.042f, 0.14f, 0.032f, 0xFF343836L)              // Top carry handle
+    )
+
+    private fun grenadeLauncherModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.14f, -0.015f, 0.052f, 0.19f, 0.088f, 0xFF6B4828L),           // Reinforced wood buttstock
+        VoxelBoxPart(0f, 0.01f, -0.075f, 0.046f, 0.065f, 0.13f, 0xFF303436L, rx = 12f),  // Grip
+        VoxelBoxPart(0f, 0.12f, 0.035f, 0.125f, 0.16f, 0.125f, 0xFF586254L),             // Rotary 6-shell drum cylinder
+        VoxelBoxPart(0f, 0.28f, 0.045f, 0.074f, 0.22f, 0.074f, 0xFF7D8488L),             // Wide 40mm bore barrel
+        VoxelBoxPart(0f, 0.24f, -0.035f, 0.048f, 0.068f, 0.078f, 0xFF282B2EL),           // Forward vertical grip
+        VoxelBoxPart(0f, 0.36f, 0.092f, 0.038f, 0.035f, 0.038f, 0xFFE87828L, emissive = true) // Orange rangefinder sight
+    )
+
+    private fun rocketLauncherModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, 0.06f, -0.075f, 0.048f, 0.065f, 0.12f, 0xFF332E2AL),            // Trigger grip
+        VoxelBoxPart(0f, 0.22f, -0.070f, 0.046f, 0.060f, 0.10f, 0xFF332E2AL),            // Foregrip
+        VoxelBoxPart(0f, 0.12f, 0.040f, 0.115f, 0.54f, 0.115f, 0xFF485E40L),             // Main olive launch tube
+        VoxelBoxPart(0f, -0.17f, 0.040f, 0.135f, 0.070f, 0.135f, 0xFF2E3336L),           // Rear blast cone
+        VoxelBoxPart(0f, 0.41f, 0.040f, 0.120f, 0.11f, 0.120f, 0xFFBF4428L),             // Warhead collar
+        VoxelBoxPart(0f, 0.49f, 0.040f, 0.076f, 0.085f, 0.076f, 0xFFF2762EL, emissive = true) // Exposed rocket nose cone
+    )
+
+    private fun flamethrowerModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.02f, -0.075f, 0.048f, 0.070f, 0.12f, 0xFF2C2624L),           // Insulated grip
+        VoxelBoxPart(0f, 0.12f, 0.025f, 0.078f, 0.26f, 0.082f, 0xFF4A4240L),             // Steel manifold body
+        VoxelBoxPart(-0.065f, 0.10f, -0.02f, 0.066f, 0.18f, 0.066f, 0xFFD94A28L),        // Left pressurized fuel canister
+        VoxelBoxPart(0.065f, 0.10f, -0.02f, 0.066f, 0.18f, 0.066f, 0xFFD94A28L),         // Right pressurized fuel canister
+        VoxelBoxPart(0f, 0.34f, 0.032f, 0.046f, 0.24f, 0.046f, 0xFF7D7876L),             // Long flame nozzle pipe
+        VoxelBoxPart(0f, 0.47f, 0.055f, 0.036f, 0.055f, 0.036f, 0xFFFF922EL, emissive = true) // Glowing pilot igniter flame
+    )
+
+    private fun plasmaRifleModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.14f, -0.01f, 0.052f, 0.20f, 0.088f, 0xFF2B3540L),            // Alloy thumbhole stock
+        VoxelBoxPart(0f, 0.01f, -0.075f, 0.046f, 0.065f, 0.12f, 0xFF1F2730L, rx = 12f),  // Grip
+        VoxelBoxPart(0f, 0.16f, 0.028f, 0.072f, 0.32f, 0.084f, 0xFF475766L),             // Vent-slotted plasma chassis
+        VoxelBoxPart(0f, 0.17f, 0.032f, 0.082f, 0.22f, 0.042f, 0xFF3BEBF2L, emissive = true), // Cyan energy core coils
+        VoxelBoxPart(0f, 0.36f, 0.052f, 0.034f, 0.18f, 0.028f, 0xFF687A8AL),             // Upper accelerator rail
+        VoxelBoxPart(0f, 0.36f, 0.008f, 0.034f, 0.18f, 0.028f, 0xFF687A8AL),             // Lower accelerator rail
+        VoxelBoxPart(0f, 0.44f, 0.030f, 0.048f, 0.042f, 0.048f, 0xFFF5A931L, emissive = true) // Amber stabilizer emitter
+    )
+
+    private fun laserRaygunModel(): List<VoxelBoxPart> = listOf(
+        VoxelBoxPart(0f, -0.03f, -0.085f, 0.048f, 0.070f, 0.15f, 0xFF332247L, rx = 16f), // Void-alloy grip
+        VoxelBoxPart(0f, 0.11f, 0.025f, 0.074f, 0.26f, 0.086f, 0xFF493266L),             // Violet raygun body
+        VoxelBoxPart(0f, 0.12f, 0.080f, 0.054f, 0.11f, 0.054f, 0xFFE378FFL, emissive = true), // Exposed void crystal core
+        VoxelBoxPart(0f, 0.28f, 0.035f, 0.036f, 0.22f, 0.036f, 0xFF9C72D4L),             // Beam emitter barrel
+        VoxelBoxPart(0f, 0.27f, 0.035f, 0.078f, 0.026f, 0.078f, 0xFF56E8E2L, emissive = true), // Focus ring 1
+        VoxelBoxPart(0f, 0.34f, 0.035f, 0.068f, 0.026f, 0.068f, 0xFF56E8E2L, emissive = true), // Focus ring 2
+        VoxelBoxPart(0f, 0.41f, 0.035f, 0.042f, 0.048f, 0.042f, 0xFFFFB8FFL, emissive = true)  // Dish emitter tip
     )
 }

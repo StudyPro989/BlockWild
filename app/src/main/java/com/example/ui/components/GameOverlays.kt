@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.engine.multiplayer.MultiplayerRole
 import com.example.engine.player.GameMode
 import com.example.engine.player.ItemStack
 import com.example.engine.player.PlayerInventory
@@ -115,6 +117,10 @@ fun InventorySlotBox(
 fun PauseModal(
     worldName: String,
     currentMode: GameMode,
+    multiplayerRole: MultiplayerRole = MultiplayerRole.OFFLINE,
+    isSameWifiReady: Boolean = false,
+    lanStatusBanner: String? = null,
+    onToggleLanHost: () -> Unit = {},
     onResume: () -> Unit,
     onSaveWorld: () -> Unit,
     onToggleMode: () -> Unit,
@@ -183,6 +189,40 @@ fun PauseModal(
                     Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = MossEmerald)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.pause_toggle_mode, nextMode.label), color = WarmParchment)
+                }
+
+                OutlinedButton(
+                    onClick = onToggleLanHost,
+                    enabled = multiplayerRole != MultiplayerRole.OFFLINE || isSameWifiReady,
+                    border = BorderStroke(
+                        1.dp,
+                        if (multiplayerRole != MultiplayerRole.OFFLINE) MossEmerald else StoneBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pause_lan_button")
+                ) {
+                    Icon(
+                        Icons.Filled.Lan,
+                        contentDescription = null,
+                        tint = if (multiplayerRole != MultiplayerRole.OFFLINE || isSameWifiReady) SunlitAmber else MutedLichen
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    val lanLabel = when (multiplayerRole) {
+                        MultiplayerRole.HOST -> "Stop Wi-Fi Hosting"
+                        MultiplayerRole.CLIENT -> "Disconnect Wi-Fi Session"
+                        MultiplayerRole.OFFLINE -> if (isSameWifiReady) "Open to Same Wi-Fi" else "Same Wi-Fi Required for LAN"
+                    }
+                    Text(lanLabel, color = WarmParchment)
+                }
+
+                if (lanStatusBanner != null) {
+                    Text(
+                        text = lanStatusBanner,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MossEmerald
+                    )
                 }
 
                 OutlinedButton(

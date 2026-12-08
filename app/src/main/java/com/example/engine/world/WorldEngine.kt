@@ -9,6 +9,9 @@ import com.example.data.settings.GraphicsPreset
 import com.example.engine.audio.ProceduralAudioEngine
 import com.example.engine.audio.SoundEffect
 import com.example.engine.block.BlockType
+import com.example.engine.block.GunCatalog
+import com.example.engine.block.GunSfxType
+import com.example.engine.block.GunStats
 import com.example.engine.block.ItemType
 import com.example.engine.block.ToolPreference
 import com.example.engine.crafting.BlockPosKey
@@ -22,6 +25,9 @@ import com.example.engine.creature.CreatureManager
 import com.example.engine.creature.CreatureSpecies
 import com.example.engine.creature.NpcProfession
 import com.example.engine.creature.TraderOffer
+import com.example.engine.multiplayer.LanChatMessage
+import com.example.engine.multiplayer.LanMultiplayerSession
+import com.example.engine.multiplayer.MultiplayerRole
 import com.example.engine.player.Difficulty
 import com.example.engine.player.GameMode
 import com.example.engine.player.InputSnapshot
@@ -31,6 +37,7 @@ import com.example.engine.player.PlayerInventory
 import com.example.engine.player.PlayerSkin
 import com.example.engine.player.RaycastHit
 import com.example.engine.player.VoxelRaycast
+import com.example.engine.render.RemotePlayerRenderData
 import com.example.engine.render.RenderSnapshot
 import com.example.engine.render.VoxelRenderer
 import kotlinx.coroutines.CoroutineScope
@@ -92,17 +99,28 @@ data class HudState(
     val loadedChunkCount: Int = 0,
     val isLoadingInitialChunks: Boolean = true,
     val activeStation: ActiveStation? = null,
-    val stationTickVersion: Int = 0
+    val stationTickVersion: Int = 0,
+    val multiplayerRole: MultiplayerRole = MultiplayerRole.OFFLINE,
+    val lanPeerCount: Int = 0,
+    val lanPeerNames: List<String> = emptyList(),
+    val lanStatusBanner: String? = null,
+    val lanChatMessages: List<LanChatMessage> = emptyList(),
+    val isSameWifiReady: Boolean = false,
+    val heldGunAmmoCount: Int? = null,
+    val heldGunAmmoName: String? = null
 )
 
 class WorldEngine(
     val worldEntity: WorldEntity,
     private val chunkStorage: ChunkDeltaStorage,
-    initialSettings: GameSettings
+    initialSettings: GameSettings,
+    val lanSession: LanMultiplayerSession? = null,
+    @Volatile var localPlayerName: String = "Explorer"
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val dimensionLock = Any()
     private val chunks = ConcurrentHashMap<ChunkCoord, ChunkData>()
+    private val pendingRemoteDeltas = ConcurrentHashMap<ChunkCoord, MutableMap<Int, Byte>>()
     private val dropRng = Random(worldEntity.seed xor 0x99A1B2C3L)
 
     val containers = ContainerManager()
@@ -177,6 +195,7 @@ class WorldEngine(
     private var breakingCoord: Triple<Int, Int, Int>? = null
     private var breakElapsed = 0f
     private var attackCooldown = 0f
+    private var gunFireCooldown = 0f
     private var playerHurtTimer = 0f
     private var portalStepCooldown = 2.0f
     private var dimensionBanner: String? = null
@@ -218,6 +237,9 @@ class WorldEngine(
             player.pitchRad = pose.pitchRad
         }
         chunkStorage.loadContainers(worldEntity.worldId, currentDimension, containers)
+        if (lanSession?.uiState?.value?.role == MultiplayerRole.CLIENT) {
+            lanSession.attachClientBlockCallback(::applyRemoteBlockEdit)
+        }
     }
 
     fun start() {
@@ -637,20 +659,65 @@ class WorldEngine(
         return BlockType.fromId(chunk.getBlock(lx, wy, lz))
     }
 
-    fun setBlockAt(wx: Int, wy: Int, wz: Int, block: BlockType) {
+    fun setBlockAt(wx: Int, wy: Int, wz: Int, block: BlockType, broadcastToLan: Boolean = true) {
         if (wy !in 1 until ChunkData.CHUNK_HEIGHT) return
         val cx = ChunkData.worldToChunk(wx)
         val cz = ChunkData.worldToChunk(wz)
         val coord = ChunkCoord(cx, cz)
-        val chunk = chunks[coord] ?: return
         val lx = ChunkData.worldToLocal(wx)
         val lz = ChunkData.worldToLocal(wz)
-        chunk.setModifiedBlock(lx, wy, lz, block.id)
+        val chunk = chunks[coord]
+        if (chunk != null) {
+            chunk.setModifiedBlock(lx, wy, lz, block.id)
+            if (lx == 0) chunks[ChunkCoord(cx - 1, cz)]?.isMeshDirty = true
+            if (lx == ChunkData.CHUNK_SIZE - 1) chunks[ChunkCoord(cx + 1, cz)]?.isMeshDirty = true
+            if (lz == 0) chunks[ChunkCoord(cx, cz - 1)]?.isMeshDirty = true
+            if (lz == ChunkData.CHUNK_SIZE - 1) chunks[ChunkCoord(cx, cz + 1)]?.isMeshDirty = true
+        } else {
+            val map = pendingRemoteDeltas.computeIfAbsent(coord) { ConcurrentHashMap() }
+            map[ChunkData.index(lx, wy, lz)] = block.id
+        }
+        if (broadcastToLan) {
+            lanSession?.sendLocalBlockEdit(wx, wy, wz, block.id)
+        }
+    }
 
-        if (lx == 0) chunks[ChunkCoord(cx - 1, cz)]?.isMeshDirty = true
-        if (lx == ChunkData.CHUNK_SIZE - 1) chunks[ChunkCoord(cx + 1, cz)]?.isMeshDirty = true
-        if (lz == 0) chunks[ChunkCoord(cx, cz - 1)]?.isMeshDirty = true
-        if (lz == ChunkData.CHUNK_SIZE - 1) chunks[ChunkCoord(cx, cz + 1)]?.isMeshDirty = true
+    fun applyRemoteBlockEdit(wx: Int, wy: Int, wz: Int, blockId: Byte) {
+        setBlockAt(wx, wy, wz, BlockType.fromId(blockId), broadcastToLan = false)
+    }
+
+    fun exportAllModifiedDeltas(): Map<ChunkCoord, Map<Int, Byte>> {
+        val result = HashMap<ChunkCoord, MutableMap<Int, Byte>>()
+        synchronized(dimensionLock) {
+            for ((coord, deltaMap) in pendingRemoteDeltas) {
+                result.getOrPut(coord) { HashMap() }.putAll(deltaMap)
+            }
+            for ((coord, chunk) in chunks) {
+                if (chunk.hasDeltas()) {
+                    result.getOrPut(coord) { HashMap() }.putAll(chunk.snapshotDeltas())
+                }
+            }
+        }
+        return result
+    }
+
+    fun importInitialDeltas(deltas: Map<ChunkCoord, Map<Int, Byte>>) {
+        if (deltas.isEmpty()) return
+        synchronized(dimensionLock) {
+            for ((coord, blockMap) in deltas) {
+                val loaded = chunks[coord]
+                if (loaded != null && loaded.isGenerated) {
+                    loaded.applyLoadedDeltas(blockMap)
+                    chunks[ChunkCoord(coord.cx - 1, coord.cz)]?.isMeshDirty = true
+                    chunks[ChunkCoord(coord.cx + 1, coord.cz)]?.isMeshDirty = true
+                    chunks[ChunkCoord(coord.cx, coord.cz - 1)]?.isMeshDirty = true
+                    chunks[ChunkCoord(coord.cx, coord.cz + 1)]?.isMeshDirty = true
+                } else {
+                    val pending = pendingRemoteDeltas.computeIfAbsent(coord) { ConcurrentHashMap() }
+                    pending.putAll(blockMap)
+                }
+            }
+        }
     }
 
     private fun tickFrame(dt: Float): RenderSnapshot {
@@ -680,6 +747,7 @@ class WorldEngine(
 
             timeOfDay = (timeOfDay + dt / 720f) % 1f
             if (attackCooldown > 0f) attackCooldown = (attackCooldown - dt).coerceAtLeast(0f)
+            if (gunFireCooldown > 0f) gunFireCooldown = (gunFireCooldown - dt).coerceAtLeast(0f)
             if (playerHurtTimer > 0f) playerHurtTimer = (playerHurtTimer - dt).coerceAtLeast(0f)
             if (portalStepCooldown > 0f) portalStepCooldown = (portalStepCooldown - dt).coerceAtLeast(0f)
             if (actionSwingTimer > 0f) actionSwingTimer = (actionSwingTimer - dt).coerceAtLeast(0f)
@@ -694,9 +762,9 @@ class WorldEngine(
                 stationTickVersion++
             }
             val maxCreatures = when (currentSettings.graphicsPreset) {
-                GraphicsPreset.LOW -> 8
-                GraphicsPreset.MEDIUM -> 14
-                GraphicsPreset.HIGH -> 18
+                GraphicsPreset.LOW -> 12
+                GraphicsPreset.MEDIUM -> 18
+                GraphicsPreset.HIGH -> 24
             }
             val isNightTime = timeOfDay < 0.21f || timeOfDay > 0.83f
             val dimSnapshot = currentDimension
@@ -828,6 +896,7 @@ class WorldEngine(
                 when (hitCreature.species.disposition) {
                     CreatureDisposition.NPC -> if (hitCreature.species == CreatureSpecies.TRADER) "Tap TRADE to barter" else "Tap TALK to speak"
                     CreatureDisposition.HOSTILE -> "Tap/Hold BREAK to defend"
+                    CreatureDisposition.NEUTRAL -> if (hitCreature.isProvoked) "Provoked! Defend yourself" else "Wild animal — fights back if struck"
                     CreatureDisposition.FRIENDLY -> "Tap/Hold BREAK to hunt"
                 }
             } else if (altarTarget != null) {
@@ -854,6 +923,14 @@ class WorldEngine(
                         val wasBoss = hitCreature.species.isBoss
                         val bossName = hitCreature.species.displayName
                         audioEngine.play(SoundEffect.ATTACK_HIT)
+                        if (hitCreature.species.disposition == com.example.engine.creature.CreatureDisposition.NEUTRAL && !hitCreature.isProvoked) {
+                            audioEngine.play(SoundEffect.ANIMAL_GROWL, volumeScale = 0.7f)
+                        } else if (hitCreature.species == com.example.engine.creature.CreatureSpecies.MEADOWBIRD ||
+                            hitCreature.species == com.example.engine.creature.CreatureSpecies.JUNGLE_PARROT ||
+                            hitCreature.species == com.example.engine.creature.CreatureSpecies.SWAMP_FROG
+                        ) {
+                            audioEngine.play(SoundEffect.ANIMAL_CHIRP, volumeScale = 0.7f)
+                        }
                         weatherEngine.emitBurst(
                             cx = hitCreature.x,
                             cy = hitCreature.y + hitCreature.species.height * 0.55f,
@@ -936,22 +1013,30 @@ class WorldEngine(
                 breakElapsed = 0f
             }
 
-            // Primary Use / Talk to NPC / Summon Boss / Enter Gateway / Open Station / Eat Food / Place Block
-            if (pendingUseOrPlace) {
+            // Primary Use / Talk to NPC / Summon Boss / Enter Gateway / Open Station / Fire Gun / Eat Food / Place Block
+            val heldGunStats = GunCatalog.statsFor(heldItem)
+            val triggerAutoFire = heldGunStats != null && heldGunStats.isAutomatic && input.isFiring
+            if (pendingUseOrPlace || triggerAutoFire) {
+                val hadExplicitTap = pendingUseOrPlace
                 pendingUseOrPlace = false
                 val portalDest = hit?.let { targetDimensionForPortal(it.blockType) }
-                if (hitCreature != null && hitCreature.species.disposition == CreatureDisposition.NPC) {
+                val hitInteractive = hitCreature?.species?.disposition == CreatureDisposition.NPC ||
+                    (hit != null && hit.blockType.isBossAltar && !input.sneakHeld) ||
+                    (portalDest != null && !input.sneakHeld && portalDest != currentDimension) ||
+                    (hit != null && hit.blockType.isInteractiveStation && !input.sneakHeld)
+
+                if (hadExplicitTap && hitCreature != null && hitCreature.species.disposition == CreatureDisposition.NPC) {
                     activeStation = ActiveStation.NpcTalk(
                         creatureId = hitCreature.id,
                         species = hitCreature.species,
                         profession = hitCreature.profession
                     )
                     emitHudState()
-                } else if (hit != null && hit.blockType.isBossAltar && !input.sneakHeld) {
+                } else if (hadExplicitTap && hit != null && hit.blockType.isBossAltar && !input.sneakHeld) {
                     summonBossFromAltar(hit.blockX, hit.blockY, hit.blockZ, hit.blockType)
-                } else if (portalDest != null && !input.sneakHeld && portalDest != currentDimension) {
+                } else if (hadExplicitTap && portalDest != null && !input.sneakHeld && portalDest != currentDimension) {
                     warpToDimension(portalDest)
-                } else if (hit != null && hit.blockType.isInteractiveStation && !input.sneakHeld) {
+                } else if (hadExplicitTap && hit != null && hit.blockType.isInteractiveStation && !input.sneakHeld) {
                     val pos = BlockPosKey(hit.blockX, hit.blockY, hit.blockZ)
                     activeStation = when (hit.blockType) {
                         BlockType.CRAFTING_WORKBENCH -> ActiveStation.Workbench
@@ -966,7 +1051,11 @@ class WorldEngine(
                         else -> null
                     }
                     emitHudState()
-                } else if (heldStack != null && heldStack.isFood && gameMode == GameMode.SURVIVAL && (player.hunger < 20 || player.health < 20)) {
+                } else if (heldGunStats != null && (!hitInteractive || triggerAutoFire)) {
+                    if (gunFireCooldown <= 0f) {
+                        fireHeldGun(heldGunStats, eyeY, lx, ly, lz)
+                    }
+                } else if (hadExplicitTap && heldStack != null && heldStack.isFood && gameMode == GameMode.SURVIVAL && (player.hunger < 20 || player.health < 20)) {
                     val eaten = inventory.consumeFoodFromSlot(selectedSlot)
                     if (eaten != null) {
                         player.hunger = (player.hunger + eaten.hungerRestore).coerceAtMost(20)
@@ -975,7 +1064,7 @@ class WorldEngine(
                         audioEngine.play(SoundEffect.EAT_FOOD)
                         emitHudState()
                     }
-                } else if (hit != null) {
+                } else if (hadExplicitTap && hit != null) {
                     val px = hit.blockX + hit.normalX
                     val py = hit.blockY + hit.normalY
                     val pz = hit.blockZ + hit.normalZ
@@ -1021,6 +1110,42 @@ class WorldEngine(
         }
 
         val heldItemId = inventory.getSlot(selectedSlot)?.itemId ?: 0
+        val skin = PlayerSkin.fromId(currentSettings.selectedSkinId)
+
+        lanSession?.sendLocalPose(
+            playerName = localPlayerName,
+            skinId = skin.id,
+            dimension = currentDimension,
+            x = player.x,
+            y = player.y,
+            z = player.z,
+            yawRad = player.yawRad,
+            walkPhase = player.walkPhase,
+            heldItemId = heldItemId,
+            isBreaking = input.isBreaking,
+            isSneaking = player.isSneaking,
+            isSprinting = player.isSprinting
+        )
+
+        val peerRenderList = lanSession
+            ?.snapshotPeersInDimension(currentDimension)
+            ?.map { peer ->
+                RemotePlayerRenderData(
+                    playerId = peer.playerId,
+                    name = peer.name,
+                    skin = PlayerSkin.fromId(peer.skinId),
+                    x = peer.x,
+                    y = peer.y,
+                    z = peer.z,
+                    yawRad = peer.yawRad,
+                    walkPhase = peer.walkPhase,
+                    heldItemId = peer.heldItemId,
+                    isBreaking = peer.isBreaking,
+                    isSneaking = peer.isSneaking,
+                    isSprinting = peer.isSprinting
+                )
+            }
+            ?: emptyList()
 
         return RenderSnapshot(
             cameraX = camX,
@@ -1038,7 +1163,7 @@ class WorldEngine(
             playerZ = player.z,
             playerYawRad = player.yawRad,
             walkPhase = player.walkPhase,
-            playerSkin = PlayerSkin.fromId(currentSettings.selectedSkinId),
+            playerSkin = skin,
             heldItemId = heldItemId,
             isBreaking = input.isBreaking,
             isSneaking = player.isSneaking,
@@ -1057,7 +1182,8 @@ class WorldEngine(
             weatherIntensity = weatherEngine.intensity,
             lightningFlash = weatherEngine.lightningFlash,
             particles = weatherEngine.snapshotParticles(),
-            creatures = creatureManager.snapshotForRender()
+            creatures = creatureManager.snapshotForRender(),
+            remotePlayers = peerRenderList
         )
     }
 
@@ -1075,6 +1201,7 @@ class WorldEngine(
         }
         val hit = currentTarget
         val heldStack = inventory.getSlot(selectedSlot)
+        val heldGunStats = GunCatalog.statsFor(heldStack?.itemType)
         val cTarget = targetCreature
         val primaryLabel = when {
             cTarget?.species == CreatureSpecies.TRADER -> "TRADE"
@@ -1082,12 +1209,19 @@ class WorldEngine(
             hit != null && hit.blockType.isBossAltar -> "SUMMON"
             hit != null && hit.blockType.isPortalBlock -> "ENTER"
             hit != null && hit.blockType.isInteractiveStation -> "OPEN"
+            heldGunStats != null -> "FIRE"
             heldStack?.isFood == true && gameMode == GameMode.SURVIVAL -> "EAT"
             else -> "PLACE"
         }
 
+        val ammoCount = heldGunStats?.let { stats ->
+            if (gameMode == GameMode.CREATIVE) 999 else inventory.countItem(stats.ammoItemId)
+        }
+        val ammoName = heldGunStats?.let { ItemType.displayNameFor(it.ammoItemId) }
+
         val pxInt = floor(player.x).toInt()
         val pzInt = floor(player.z).toInt()
+        val lanUi = lanSession?.uiState?.value
 
         _hudState.value = HudState(
             worldName = worldEntity.name,
@@ -1120,8 +1254,206 @@ class WorldEngine(
             loadedChunkCount = chunks.size,
             isLoadingInitialChunks = chunks.size < 9,
             activeStation = activeStation,
-            stationTickVersion = stationTickVersion
+            stationTickVersion = stationTickVersion,
+            multiplayerRole = lanUi?.role ?: MultiplayerRole.OFFLINE,
+            lanPeerCount = lanUi?.connectedPeers?.size ?: 0,
+            lanPeerNames = lanUi?.connectedPeers?.map { it.name } ?: emptyList(),
+            lanStatusBanner = lanUi?.statusBanner,
+            lanChatMessages = lanUi?.chatMessages ?: emptyList(),
+            isSameWifiReady = lanUi?.wifiStatus?.isConnectedToWifi == true,
+            heldGunAmmoCount = ammoCount,
+            heldGunAmmoName = ammoName
         )
+    }
+
+    /**
+     * Fires [stats] from player eye position along ([lx], [ly], [lz]), consuming 1 ammo in Survival
+     * and returning total damage inflicted across direct & explosive AoE hits.
+     */
+    fun fireHeldGun(
+        stats: GunStats,
+        eyeY: Float,
+        lx: Float,
+        ly: Float,
+        lz: Float
+    ): Int {
+        if (gameMode == GameMode.SURVIVAL) {
+            if (inventory.countItem(stats.ammoItemId) < 1) {
+                gunFireCooldown = 0.25f
+                audioEngine.play(SoundEffect.FOOTSTEP_STONE, volumeScale = 0.4f)
+                dimensionBanner = "Out of ${ItemType.displayNameFor(stats.ammoItemId)}!"
+                dimensionBannerTimer = 1.6f
+                emitHudState()
+                return 0
+            }
+            inventory.removeItem(stats.ammoItemId, 1)
+            inventory.damageToolInSlot(selectedSlot)
+        }
+
+        gunFireCooldown = stats.fireCooldownSec
+        actionSwingTimer = 0.18f
+
+        val sfx = when (stats.sfxType) {
+            GunSfxType.LIGHT_PISTOL -> SoundEffect.GUN_PISTOL
+            GunSfxType.HEAVY_RIFLE -> SoundEffect.GUN_RIFLE
+            GunSfxType.SHOTGUN -> SoundEffect.GUN_SHOTGUN
+            GunSfxType.ENERGY -> SoundEffect.GUN_ENERGY
+            GunSfxType.FLAMER -> SoundEffect.GUN_FLAMER
+            GunSfxType.EXPLOSIVE -> SoundEffect.GUN_SHOTGUN
+        }
+        audioEngine.play(sfx)
+
+        val muzzleX = player.x + lx * 0.72f
+        val muzzleY = eyeY - 0.12f + ly * 0.72f
+        val muzzleZ = player.z + lz * 0.72f
+        weatherEngine.emitBurst(
+            cx = muzzleX,
+            cy = muzzleY,
+            cz = muzzleZ,
+            r = stats.muzzleR,
+            g = stats.muzzleG,
+            b = stats.muzzleB,
+            count = if (stats.sfxType == GunSfxType.FLAMER) 6 else 4,
+            speed = 2.4f,
+            size = 0.11f,
+            gravity = 2.5f
+        )
+
+        val hitDamageByEntity = LinkedHashMap<CreatureEntity, Int>()
+        var blastPoint: Triple<Float, Float, Float>? = null
+
+        for (pellet in 0 until stats.pellets) {
+            val (dx, dy, dz) = GunCatalog.applyConeSpread(lx, ly, lz, stats.spreadDegrees, dropRng)
+            val blockHit = VoxelRaycast.cast(
+                originX = player.x,
+                originY = eyeY,
+                originZ = player.z,
+                dirX = dx,
+                dirY = dy,
+                dirZ = dz,
+                maxDistance = stats.rangeBlocks,
+                getBlock = ::getBlockAt
+            )
+            val blockDist = blockHit?.distance ?: stats.rangeBlocks
+            val creatureHit = creatureManager.raycastCreatureHit(
+                ox = player.x,
+                oy = eyeY,
+                oz = player.z,
+                dx = dx,
+                dy = dy,
+                dz = dz,
+                maxDist = blockDist
+            )
+
+            val impactDist = creatureHit?.second ?: blockDist
+            val ix = player.x + dx * impactDist
+            val iy = eyeY + dy * impactDist
+            val iz = player.z + dz * impactDist
+            if (blastPoint == null) {
+                blastPoint = Triple(ix, iy, iz)
+            }
+
+            // Tracer / flame particle beads along shot path
+            val tracerSteps = if (stats.pellets > 1) 3 else 5
+            for (step in 1..tracerSteps) {
+                val frac = step.toFloat() / (tracerSteps + 1).toFloat()
+                val distSample = (1.2f + (impactDist - 1.2f) * frac).coerceAtLeast(0.8f)
+                weatherEngine.emitBurst(
+                    cx = player.x + dx * distSample,
+                    cy = eyeY - 0.08f + dy * distSample,
+                    cz = player.z + dz * distSample,
+                    r = stats.tracerR,
+                    g = stats.tracerG,
+                    b = stats.tracerB,
+                    count = 1,
+                    speed = if (stats.sfxType == GunSfxType.FLAMER) 1.6f else 0.45f,
+                    size = if (stats.sfxType == GunSfxType.FLAMER) 0.18f else 0.08f,
+                    gravity = if (stats.sfxType == GunSfxType.FLAMER) -1.2f else 0.5f
+                )
+            }
+
+            if (creatureHit != null) {
+                val target = creatureHit.first
+                hitDamageByEntity[target] = (hitDamageByEntity[target] ?: 0) + stats.damagePerPellet
+            } else if (blockHit != null) {
+                weatherEngine.emitBurst(
+                    cx = ix - dx * 0.08f,
+                    cy = iy - dy * 0.08f,
+                    cz = iz - dz * 0.08f,
+                    r = stats.tracerR,
+                    g = stats.tracerG,
+                    b = stats.tracerB,
+                    count = 4,
+                    speed = 2.6f,
+                    size = 0.09f,
+                    gravity = 10f
+                )
+            }
+        }
+
+        // Explosive splash damage around first pellet's impact point
+        if (stats.explosiveRadius > 0f && blastPoint != null) {
+            val (bx, by, bz) = blastPoint
+            audioEngine.play(SoundEffect.EXPLOSION, volumeScale = 0.92f)
+            weatherEngine.emitBurst(
+                cx = bx,
+                cy = by + 0.15f,
+                cz = bz,
+                r = 1.0f,
+                g = 0.52f,
+                b = 0.16f,
+                count = 20,
+                speed = 5.4f,
+                size = 0.22f,
+                gravity = 8f
+            )
+            val splashTargets = creatureManager.findCreaturesInRadius(bx, by, bz, stats.explosiveRadius)
+            for (c in splashTargets) {
+                if (!hitDamageByEntity.containsKey(c)) {
+                    val midY = c.y + c.species.height * 0.5f
+                    val dist = kotlin.math.sqrt(
+                        (c.x - bx) * (c.x - bx) +
+                            (midY - by) * (midY - by) +
+                            (c.z - bz) * (c.z - bz)
+                    )
+                    val falloff = (1f - (dist / (stats.explosiveRadius + c.species.halfWidth + 0.5f))).coerceIn(0.35f, 1f)
+                    val splashDmg = (stats.damagePerPellet * falloff).toInt().coerceAtLeast(3)
+                    hitDamageByEntity[c] = splashDmg
+                }
+            }
+        }
+
+        var totalDamageDealt = 0
+        for ((entity, dmg) in hitDamageByEntity) {
+            if (entity.health <= 0) continue
+            totalDamageDealt += dmg
+            val wasBoss = entity.species.isBoss
+            val bossName = entity.species.displayName
+            weatherEngine.emitBurst(
+                cx = entity.x,
+                cy = entity.y + entity.species.height * 0.55f,
+                cz = entity.z,
+                r = 0.98f,
+                g = 0.34f,
+                b = 0.24f,
+                count = 8,
+                speed = 3.6f,
+                size = 0.13f,
+                gravity = 10f
+            )
+            val drops = creatureManager.damageCreature(entity, dmg, player.x, player.z)
+            for (drop in drops) {
+                inventory.addItem(drop.itemId, drop.count)
+            }
+            if (wasBoss && drops.isNotEmpty()) {
+                dimensionBanner = "Defeated $bossName! Relic Claimed"
+                dimensionBannerTimer = 4.2f
+                audioEngine.play(SoundEffect.CRAFT_SUCCESS)
+            }
+        }
+
+        emitHudState()
+        return totalDamageDealt
     }
 
     private fun ensureChunkGeneratedSync(coord: ChunkCoord): ChunkData {
@@ -1132,6 +1464,9 @@ class WorldEngine(
                 val (lootChests, _) = gen.generateChunk(c)
                 val deltas = chunkStorage.loadChunkDeltas(worldEntity.worldId, dim, coord)
                 c.applyLoadedDeltas(deltas)
+                pendingRemoteDeltas.remove(coord)?.let { remote ->
+                    c.applyLoadedDeltas(remote)
+                }
                 for (loot in lootChests) {
                     val lx = ChunkData.worldToLocal(loot.pos.x)
                     val lz = ChunkData.worldToLocal(loot.pos.z)

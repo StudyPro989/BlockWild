@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.engine.audio.SoundEffect
+import com.example.engine.audio.SoundSynth
 import com.example.engine.block.BlockType
 import com.example.engine.block.ItemType
 import com.example.engine.crafting.ChestSession
@@ -11,6 +13,9 @@ import com.example.engine.creature.CreatureAiState
 import com.example.engine.creature.CreatureEntity
 import com.example.engine.creature.CreatureManager
 import com.example.engine.creature.CreatureSpecies
+import com.example.engine.multiplayer.LanProtocol
+import com.example.engine.multiplayer.RemotePlayerState
+import com.example.engine.multiplayer.WifiLanGuard
 import com.example.engine.player.GameMode
 import com.example.engine.player.Difficulty
 import com.example.engine.player.InputSnapshot
@@ -748,5 +753,269 @@ class BlockWildEngineTest {
         assertTrue(breaking)
         assertTrue(handler.handleKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_R2, true, 0, true, actions))
         assertEquals(1, primaryTaps)
+    }
+
+    @Test
+    fun `wifi lan guard enforces same private ipv4 subnet and rejects cellular or public ips`() {
+        assertTrue(WifiLanGuard.isSameWifiSubnet("192.168.1.14", 24, "192.168.1.88"))
+        assertFalse(WifiLanGuard.isSameWifiSubnet("192.168.1.14", 24, "192.168.2.88"))
+        assertFalse(WifiLanGuard.isSameWifiSubnet("192.168.1.14", 24, "8.8.8.8"))
+        assertFalse(WifiLanGuard.isSameWifiSubnet("8.8.8.4", 24, "8.8.8.8"))
+        assertFalse(WifiLanGuard.isSameWifiSubnet(null, 24, "192.168.1.88"))
+        assertFalse(WifiLanGuard.isSameWifiSubnet("192.168.1.14", 24, ""))
+
+        assertTrue(WifiLanGuard.isSameWifiSubnet("10.0.12.5", 16, "10.0.99.2"))
+        assertTrue(WifiLanGuard.isSameWifiSubnet("172.16.4.10", 24, "172.16.4.250"))
+        assertFalse(WifiLanGuard.isSameWifiSubnet("172.32.4.10", 24, "172.32.4.11"))
+        assertEquals("192.168.1.255", WifiLanGuard.computeBroadcastIpv4("192.168.1.42", 24))
+    }
+
+    @Test
+    fun `lan protocol roundtrips beacons poses block edits and chat safely`() {
+        val beacon = LanProtocol.encodeBeacon(
+            hostId = "h1234",
+            tcpPort = 31747,
+            hostName = "Alex|Host",
+            worldName = "Timber Peaks",
+            seed = 987654L,
+            gameMode = GameMode.SURVIVAL,
+            difficulty = Difficulty.HARD,
+            dimensionOrdinal = WorldDimension.ASHEN_DEPTHS.ordinal,
+            playerCount = 2
+        )
+        val parsedHost = LanProtocol.parseBeacon(beacon, senderIp = "192.168.1.50")
+        assertNotNull(parsedHost)
+        assertEquals("192.168.1.50", parsedHost!!.hostIp)
+        assertEquals("Timber Peaks", parsedHost.worldName)
+        assertEquals(GameMode.SURVIVAL, parsedHost.gameMode)
+        assertEquals(Difficulty.HARD, parsedHost.difficulty)
+        assertEquals(2, parsedHost.playerCount)
+
+        val pose = RemotePlayerState(
+            playerId = "p99",
+            name = "Mina",
+            skinId = PlayerSkin.VOID_WANDERER.id,
+            dimension = WorldDimension.OVERLAND,
+            x = 12.25f,
+            y = 64.5f,
+            z = -8.75f,
+            yawRad = 1.25f,
+            walkPhase = 3.4f,
+            heldItemId = ItemType.VOID_BLADE.id,
+            isBreaking = true,
+            isSneaking = false,
+            isSprinting = true,
+            lastUpdatedMs = 100L
+        )
+        val parsedPose = LanProtocol.parsePose(LanProtocol.encodePose(pose))
+        assertNotNull(parsedPose)
+        assertEquals(PlayerSkin.VOID_WANDERER.id, parsedPose!!.skinId)
+        assertEquals(ItemType.VOID_BLADE.id, parsedPose.heldItemId)
+        assertTrue(parsedPose.isBreaking)
+        assertTrue(parsedPose.isSprinting)
+        assertEquals(12.25f, parsedPose.x, 0.01f)
+
+        val blockEdit = LanProtocol.parseBlock(LanProtocol.encodeBlock(14, 62, -9, BlockType.LANTERN.id))
+        assertNotNull(blockEdit)
+        assertEquals(14, blockEdit!!.wx)
+        assertEquals(BlockType.LANTERN.id, blockEdit.blockId)
+
+        val chat = LanProtocol.parseChat(LanProtocol.encodeChat("Mina", "Meet at spawn | bridge!"))
+        assertNotNull(chat)
+        assertEquals("Mina", chat!!.sender)
+        assertEquals("Meet at spawn   bridge!", chat.text)
+    }
+
+    @Test
+    fun `all 12 gun types and ammo have non-colliding survival crafting recipes`() {
+        val guns = com.example.engine.block.GunCatalog.allGuns
+        assertEquals(12, guns.size)
+
+        // Every gun and every ammo item must have at least one Survival crafting recipe
+        for (gun in guns) {
+            val stats = com.example.engine.block.GunCatalog.statsFor(gun)
+            assertNotNull("Missing GunStats for $gun", stats)
+            val recipe = RecipeDatabase.craftingRecipes.firstOrNull { it.outputItemId == gun.id }
+            assertNotNull("Missing crafting recipe for $gun", recipe)
+        }
+        for (ammo in com.example.engine.block.GunCatalog.ammoItems) {
+            val recipe = RecipeDatabase.craftingRecipes.firstOrNull { it.outputItemId == ammo.id }
+            assertNotNull("Missing crafting recipe for $ammo", recipe)
+        }
+
+        // Verify every single recipe in RecipeDatabase round-trips uniquely through the 3x3 crafting matcher
+        for (recipe in RecipeDatabase.craftingRecipes) {
+            val grid = recipe.layoutForGrid(3).map { id ->
+                if (id == 0) null else com.example.engine.player.ItemStack(id, 1)
+            }
+            val matched = RecipeDatabase.findMatchingRecipe(grid, 3)
+            assertNotNull("Recipe ${recipe.id} failed to match on 3x3 grid", matched)
+            assertEquals("Recipe collision on ${recipe.id}", recipe.id, matched!!.id)
+        }
+
+        // Craft Gunpowder -> Brass Cartridges -> Flintlock Pistol -> Assault Rifle & Shotgun from Survival materials
+        val inv = PlayerInventory()
+        inv.addItem(ItemType.COAL.id, 10)
+        inv.addItem(BlockType.SAND.id.toInt(), 4)
+        inv.addItem(ItemType.COPPER_INGOT.id, 8)
+        inv.addItem(ItemType.IRONSTONE_INGOT.id, 12)
+        inv.addItem(ItemType.GOLD_INGOT.id, 4)
+        inv.addItem(BlockType.PLANKS.id.toInt(), 8)
+        inv.addItem(ItemType.STICK.id, 8)
+
+        val powderRecipe = RecipeDatabase.craftingRecipes.first { it.id == "gunpowder" }
+        assertTrue(RecipeDatabase.craft(powderRecipe, inv))
+        assertEquals(4, inv.countItem(ItemType.GUNPOWDER.id))
+
+        val ammoRecipe = RecipeDatabase.craftingRecipes.first { it.id == "bullet_ammo" }
+        assertTrue(RecipeDatabase.craft(ammoRecipe, inv))
+        assertEquals(12, inv.countItem(ItemType.BULLET_AMMO.id))
+
+        val assaultRecipe = RecipeDatabase.craftingRecipes.first { it.id == "assault_rifle" }
+        assertTrue(RecipeDatabase.craft(assaultRecipe, inv))
+        assertEquals(1, inv.countItem(ItemType.ASSAULT_RIFLE.id))
+    }
+
+    @Test
+    fun `firearm cone spread, creature hitscan, aoe splash, and gun audio waveforms work accurately`() {
+        // 1) Cone spread returns unit vector within bounds
+        val rng = kotlin.random.Random(1234L)
+        repeat(20) {
+            val (dx, dy, dz) = com.example.engine.block.GunCatalog.applyConeSpread(0f, 0f, -1f, 8.5f, rng)
+            val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            assertEquals(1f, len, 0.002f)
+            assertTrue(dz < -0.95f)
+        }
+
+        // 2) CreatureManager raycastCreatureHit and explosive AoE radius query
+        val manager = CreatureManager(99L)
+        val boss = manager.summonBoss(CreatureSpecies.ELDERROOT, 0f, 64f, -18f)
+        val minion = manager.summonBoss(CreatureSpecies.CINDER_TITAN, 2.2f, 64f, -18f)
+        val hit = manager.raycastCreatureHit(0f, 65.5f, 0f, 0f, 0f, -1f, 40f)
+        assertNotNull(hit)
+        assertEquals(boss.id, hit!!.first.id)
+        assertTrue(hit.second in 16f..20f)
+
+        val splashHits = manager.findCreaturesInRadius(0f, 65.5f, -18f, 4.2f)
+        assertTrue(splashHits.any { it.id == boss.id })
+        assertTrue(splashHits.any { it.id == minion.id })
+
+        // 3) Synthesized firearm and explosion waveforms contain strong signal energy
+        val gunSfx = listOf(
+            SoundEffect.GUN_PISTOL,
+            SoundEffect.GUN_RIFLE,
+            SoundEffect.GUN_SHOTGUN,
+            SoundEffect.GUN_ENERGY,
+            SoundEffect.GUN_FLAMER,
+            SoundEffect.EXPLOSION
+        )
+        for (sfx in gunSfx) {
+            val pcm = SoundSynth.synthesizeSfx(sfx)
+            assertTrue("Expected non-trivial sample length for $sfx", pcm.size > 2000)
+            assertTrue("Expected audible peak for $sfx", pcm.maxOf { kotlin.math.abs(it.toInt()) } > 4000)
+        }
+    }
+
+    @Test
+    fun `more animals expansion spawns signature biome wildlife, handles neutral provocation, skittish flee, and drops`() {
+        val manager = CreatureManager(777L)
+
+        // Verify biome spawning diversity across Overland biomes
+        val plainsPicks = (0 until 40).map { manager.pickOverlandSpecies(SurfaceBiome.PLAINS, isNight = false, difficulty = Difficulty.STANDARD) }.toSet()
+        assertTrue(CreatureSpecies.WOOL_SHEEP in plainsPicks)
+        assertTrue(CreatureSpecies.MEADOW_RABBIT in plainsPicks)
+
+        val desertPicks = (0 until 40).map { manager.pickOverlandSpecies(SurfaceBiome.DESERT, isNight = false, difficulty = Difficulty.STANDARD) }.toSet()
+        assertTrue(CreatureSpecies.DESERT_CAMEL in desertPicks)
+
+        val snowPicks = (0 until 40).map { manager.pickOverlandSpecies(SurfaceBiome.SNOW_MOUNTAINS, isNight = false, difficulty = Difficulty.STANDARD) }.toSet()
+        assertTrue(CreatureSpecies.FROST_FOX in snowPicks)
+        assertTrue(CreatureSpecies.GLACIER_PENGUIN in snowPicks)
+
+        val junglePicks = (0 until 40).map { manager.pickOverlandSpecies(SurfaceBiome.DENSE_JUNGLE, isNight = false, difficulty = Difficulty.STANDARD) }.toSet()
+        assertTrue(CreatureSpecies.JUNGLE_PARROT in junglePicks)
+        assertTrue(CreatureSpecies.JUNGLE_PANTHER in junglePicks)
+
+        val mountainPicks = (0 until 40).map { manager.pickOverlandSpecies(SurfaceBiome.ROCKY_MOUNTAINS, isNight = false, difficulty = Difficulty.STANDARD) }.toSet()
+        assertTrue(CreatureSpecies.MOUNTAIN_GOAT in mountainPicks)
+
+        val swampPicks = (0 until 40).map { manager.pickOverlandSpecies(SurfaceBiome.SWAMP, isNight = false, difficulty = Difficulty.STANDARD) }.toSet()
+        assertTrue(CreatureSpecies.SWAMP_FROG in swampPicks)
+
+        // Neutral animal (Timber Wolf) is peaceful until attacked, then provokes and fights back
+        val wolf = manager.spawnCreature(CreatureSpecies.TIMBER_WOLF, 0f, 64f, -4f)
+        var attackedByWolf = 0
+        manager.update(
+            dt = 0.05f,
+            playerX = 0f,
+            playerY = 64f,
+            playerZ = -2.8f,
+            isNight = false,
+            difficulty = Difficulty.STANDARD,
+            isSurvival = true,
+            maxCreatures = 20,
+            biomeAt = { _, _ -> SurfaceBiome.FOREST },
+            nearestVillage = { _, _ -> null },
+            getBlock = { _, by, _ -> if (by < 64) BlockType.GRASS else BlockType.AIR },
+            onPlayerAttacked = { _, _, _, name -> if (name == "Timber Wolf") attackedByWolf++ }
+        )
+        assertFalse(wolf.isProvoked)
+        assertEquals(0, attackedByWolf)
+
+        // Attacking triggers provocation & Chase
+        manager.damageCreature(wolf, 2, 0f, -2.8f)
+        assertTrue(wolf.isProvoked)
+        assertEquals(CreatureAiState.CHASE, wolf.aiState)
+        manager.update(
+            dt = 0.05f,
+            playerX = 0f,
+            playerY = 64f,
+            playerZ = -3.2f,
+            isNight = false,
+            difficulty = Difficulty.STANDARD,
+            isSurvival = true,
+            maxCreatures = 20,
+            biomeAt = { _, _ -> SurfaceBiome.FOREST },
+            nearestVillage = { _, _ -> null },
+            getBlock = { _, by, _ -> if (by < 64) BlockType.GRASS else BlockType.AIR },
+            onPlayerAttacked = { _, _, _, name -> if (name == "Timber Wolf") attackedByWolf++ }
+        )
+        assertEquals(1, attackedByWolf)
+
+        // Skittish rabbit flees when player steps right beside it
+        val bunny = manager.spawnCreature(CreatureSpecies.MEADOW_RABBIT, 4f, 64f, 0f)
+        manager.update(
+            dt = 0.05f,
+            playerX = 2.5f,
+            playerY = 64f,
+            playerZ = 0f,
+            isNight = false,
+            difficulty = Difficulty.STANDARD,
+            isSurvival = true,
+            maxCreatures = 20,
+            biomeAt = { _, _ -> SurfaceBiome.PLAINS },
+            nearestVillage = { _, _ -> null },
+            getBlock = { _, by, _ -> if (by < 64) BlockType.GRASS else BlockType.AIR },
+            onPlayerAttacked = { _, _, _, _ -> }
+        )
+        assertEquals(CreatureAiState.FLEE, bunny.aiState)
+
+        // Verify new wildlife loot drops and animal audio synthesis
+        val sheep = manager.spawnCreature(CreatureSpecies.WOOL_SHEEP, 10f, 64f, 10f)
+        val sheepDrops = manager.damageCreature(sheep, 20, 9f, 10f)
+        assertTrue(sheepDrops.any { it.itemId == ItemType.WOOL_TUFT.id })
+
+        val bee = manager.spawnCreature(CreatureSpecies.HONEY_BEE, 12f, 66f, 12f)
+        val beeDrops = manager.damageCreature(bee, 10, 11f, 12f)
+        assertTrue(beeDrops.any { it.itemId == ItemType.HONEYCOMB.id })
+
+        val frog = manager.spawnCreature(CreatureSpecies.SWAMP_FROG, 14f, 64f, 14f)
+        val frogDrops = manager.damageCreature(frog, 10, 13f, 14f)
+        assertTrue(frogDrops.any { it.itemId == ItemType.SLIME_GEL.id })
+
+        val chirpPcm = SoundSynth.synthesizeSfx(SoundEffect.ANIMAL_CHIRP)
+        val growlPcm = SoundSynth.synthesizeSfx(SoundEffect.ANIMAL_GROWL)
+        assertTrue(chirpPcm.size > 2000 && chirpPcm.maxOf { kotlin.math.abs(it.toInt()) } > 3000)
+        assertTrue(growlPcm.size > 2000 && growlPcm.maxOf { kotlin.math.abs(it.toInt()) } > 3000)
     }
 }

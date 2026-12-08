@@ -35,15 +35,25 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,6 +94,8 @@ import com.example.data.settings.GraphicsPreset
 import com.example.engine.block.BlockType
 import com.example.engine.block.ItemType
 import com.example.engine.creature.BossHudState
+import com.example.engine.multiplayer.LanChatMessage
+import com.example.engine.multiplayer.MultiplayerRole
 import com.example.engine.player.ConsoleControllerActions
 import com.example.engine.player.GameMode
 import com.example.engine.player.GamepadInputHandler
@@ -128,6 +140,8 @@ fun GamePlayScreen(
     onSaveWorld: () -> Unit,
     onApplyPreset: (GraphicsPreset) -> Unit,
     onUpdateSettings: ((GameSettings) -> GameSettings) -> Unit,
+    onToggleLanHost: () -> Unit = {},
+    onSendLanChat: (String) -> Unit = {},
     onRegisterControllerListener: (GameplayControllerListener?) -> Unit = {},
     onExitToMenu: () -> Unit
 ) {
@@ -139,6 +153,7 @@ fun GamePlayScreen(
     var showInventory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSkinWardrobe by remember { mutableStateOf(false) }
+    var showLanChat by remember { mutableStateOf(false) }
     val selectedSkin = remember(settings.selectedSkinId) { PlayerSkin.fromId(settings.selectedSkinId) }
 
     var gamepadConnected by remember { mutableStateOf(GamepadInputHandler.hasConnectedGamepad(context)) }
@@ -168,6 +183,8 @@ fun GamePlayScreen(
     var sneakToggled by remember { mutableStateOf(false) }
     var breakHeld by remember { mutableStateOf(false) }
     var padBreakHeld by remember { mutableStateOf(false) }
+    var fireHeld by remember { mutableStateOf(false) }
+    var padFireHeld by remember { mutableStateOf(false) }
 
     fun pushInputs() {
         val axes = gamepadHandler.currentAxes()
@@ -177,13 +194,14 @@ fun GamePlayScreen(
                 moveStrafe = (joyStrafe + axes.moveStrafe).coerceIn(-1f, 1f),
                 jumpHeld = jumpHeld || padJumpHeld,
                 sneakHeld = sneakToggled,
-                isBreaking = breakHeld || padBreakHeld
+                isBreaking = breakHeld || padBreakHeld,
+                isFiring = fireHeld || padFireHeld
             )
         )
         engine.setGamepadLookInput(axes.lookYaw, axes.lookPitch)
     }
 
-    val isGameplayActive = !showPause && !showInventory && !showSettings && !showSkinWardrobe && hud.activeStation == null && !hud.isDead
+    val isGameplayActive = !showPause && !showInventory && !showSettings && !showSkinWardrobe && !showLanChat && hud.activeStation == null && !hud.isDead
     val gameplayActiveState by rememberUpdatedState(isGameplayActive)
 
     LaunchedEffect(isGameplayActive) {
@@ -196,6 +214,8 @@ fun GamePlayScreen(
             padJumpHeld = false
             breakHeld = false
             padBreakHeld = false
+            fireHeld = false
+            padFireHeld = false
             gamepadHandler.reset()
             engine.setGamepadLookInput(0f, 0f)
             pushInputs()
@@ -206,6 +226,11 @@ fun GamePlayScreen(
         object : ConsoleControllerActions {
             override fun onPrimaryActionTap() {
                 engine.requestPlaceBlock()
+            }
+
+            override fun onFireChanged(held: Boolean) {
+                padFireHeld = held
+                pushInputs()
             }
 
             override fun onJumpChanged(held: Boolean) {
@@ -249,6 +274,7 @@ fun GamePlayScreen(
 
             override fun onPauseOrBack() {
                 when {
+                    showLanChat -> showLanChat = false
                     showSkinWardrobe -> showSkinWardrobe = false
                     showSettings -> showSettings = false
                     hud.activeStation != null -> engine.closeStation()
@@ -310,6 +336,7 @@ fun GamePlayScreen(
 
     BackHandler {
         when {
+            showLanChat -> showLanChat = false
             showSkinWardrobe -> showSkinWardrobe = false
             showSettings -> showSettings = false
             hud.activeStation != null -> engine.closeStation()
@@ -451,6 +478,36 @@ fun GamePlayScreen(
                         }
                     }
 
+                    if (hud.multiplayerRole != MultiplayerRole.OFFLINE) {
+                        Surface(
+                            color = MossEmerald.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MossEmerald),
+                            modifier = Modifier
+                                .clickable { showLanChat = true }
+                                .testTag("hud_lan_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Wifi,
+                                    contentDescription = "Same Wi-Fi LAN active",
+                                    tint = MossEmerald,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                val rolePrefix = if (hud.multiplayerRole == MultiplayerRole.HOST) "HOST" else "WI-FI"
+                                Text(
+                                    text = "$rolePrefix • ${1 + hud.lanPeerCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = WarmParchment
+                                )
+                            }
+                        }
+                    }
+
                     if (settings.showCoordinates) {
                         Surface(
                             color = HudGlass,
@@ -500,6 +557,24 @@ fun GamePlayScreen(
                                 color = if (hud.isFlying) DeepObsidian else WarmParchment
                             )
                         }
+                    }
+                }
+
+                if (hud.multiplayerRole != MultiplayerRole.OFFLINE) {
+                    IconButton(
+                        onClick = { showLanChat = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(HudGlass)
+                            .border(1.dp, MossEmerald.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                            .testTag("hud_lan_chat_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Chat,
+                            contentDescription = "Open LAN Chat",
+                            tint = MossEmerald
+                        )
                     }
                 }
 
@@ -589,12 +664,36 @@ fun GamePlayScreen(
                 )
             }
 
-            // Bottom-Center: Minecraft-Style Beveled Hotbar + Held Item Name Toast + Craft/Pack Controls
+            // Bottom-Center: Minecraft-Style Beveled Hotbar + Held Item Name / Ammo Toast + Craft/Pack Controls
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val gunAmmoCount = hud.heldGunAmmoCount
+                val gunAmmoName = hud.heldGunAmmoName
+                if (gunAmmoCount != null && gunAmmoName != null) {
+                    val isEmpty = hud.gameMode == GameMode.SURVIVAL && gunAmmoCount <= 0
+                    val ammoText = if (hud.gameMode == GameMode.CREATIVE) {
+                        "$gunAmmoName: ∞"
+                    } else {
+                        "$gunAmmoName: $gunAmmoCount"
+                    }
+                    Surface(
+                        color = DeepObsidian.copy(alpha = 0.84f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, if (isEmpty) CrimsonHeart else SunlitAmber.copy(alpha = 0.8f)),
+                        modifier = Modifier.testTag("hud_gun_ammo_pill")
+                    ) {
+                        Text(
+                            text = ammoText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isEmpty) CrimsonHeart else WarmParchment,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                }
                 AnimatedVisibility(
                     visible = showHeldItemToast && heldStack != null,
                     enter = fadeIn(),
@@ -755,19 +854,34 @@ fun GamePlayScreen(
                             modifier = Modifier.testTag("hud_break_button")
                         )
 
-                        TapActionButton(
-                            label = hud.primaryActionLabel,
-                            size = btnSize,
-                            accentColor = when (hud.primaryActionLabel) {
-                                "SUMMON" -> Color(0xFFD94A38L)
-                                "ENTER" -> Color(0xFF9947E8L)
-                                "OPEN", "TALK", "TRADE" -> SunlitAmber
-                                else -> MossEmerald
-                            },
-                            highlighted = hud.primaryActionLabel == "ENTER" || hud.primaryActionLabel == "SUMMON",
-                            onTap = { engine.requestPlaceBlock() },
-                            modifier = Modifier.testTag("hud_place_button")
-                        )
+                        if (hud.primaryActionLabel == "FIRE") {
+                            HoldActionButton(
+                                label = "FIRE",
+                                size = btnSize,
+                                accentColor = SunlitAmber,
+                                progress = 0f,
+                                onHoldChanged = { held ->
+                                    fireHeld = held
+                                    if (held) engine.requestPlaceBlock()
+                                    pushInputs()
+                                },
+                                modifier = Modifier.testTag("hud_place_button")
+                            )
+                        } else {
+                            TapActionButton(
+                                label = hud.primaryActionLabel,
+                                size = btnSize,
+                                accentColor = when (hud.primaryActionLabel) {
+                                    "SUMMON" -> Color(0xFFD94A38L)
+                                    "ENTER" -> Color(0xFF9947E8L)
+                                    "OPEN", "TALK", "TRADE" -> SunlitAmber
+                                    else -> MossEmerald
+                                },
+                                highlighted = hud.primaryActionLabel == "ENTER" || hud.primaryActionLabel == "SUMMON",
+                                onTap = { engine.requestPlaceBlock() },
+                                modifier = Modifier.testTag("hud_place_button")
+                            )
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -959,11 +1073,24 @@ fun GamePlayScreen(
             PauseModal(
                 worldName = hud.worldName,
                 currentMode = hud.gameMode,
+                multiplayerRole = hud.multiplayerRole,
+                isSameWifiReady = hud.isSameWifiReady,
+                lanStatusBanner = hud.lanStatusBanner,
+                onToggleLanHost = onToggleLanHost,
                 onResume = { showPause = false },
                 onSaveWorld = onSaveWorld,
                 onToggleMode = { engine.toggleGameMode() },
                 onOpenSettings = { showSettings = true },
                 onExitToMenu = onExitToMenu
+            )
+        }
+
+        if (showLanChat) {
+            LanQuickChatModal(
+                messages = hud.lanChatMessages,
+                peerNames = hud.lanPeerNames,
+                onSend = onSendLanChat,
+                onClose = { showLanChat = false }
             )
         }
 
@@ -1242,6 +1369,114 @@ private fun ConsolePromptPill(
                         fontWeight = FontWeight.Medium,
                         color = WarmParchment
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanQuickChatModal(
+    messages: List<LanChatMessage>,
+    peerNames: List<String>,
+    onSend: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    var draft by remember { mutableStateOf("") }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DeepObsidian.copy(alpha = 0.72f))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = DeepObsidian),
+            border = BorderStroke(1.5.dp, MossEmerald),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.72f)
+                .testTag("lan_chat_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (peerNames.isEmpty()) "Same-Wi-Fi Chat" else "Same-Wi-Fi Chat • Peers: ${peerNames.joinToString(", ")}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SunlitAmber
+                    )
+                    IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close chat", tint = WarmParchment)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(HudGlass)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (messages.isEmpty()) {
+                        Text(
+                            text = "No messages yet. Say hello to explorers on your Wi-Fi!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedLichen
+                        )
+                    } else {
+                        for (msg in messages.takeLast(6)) {
+                            Text(
+                                text = "${msg.sender}: ${msg.text}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (msg.sender == "LAN") MossEmerald else WarmParchment
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(120) },
+                        placeholder = { Text("Type LAN message...") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MossEmerald,
+                            unfocusedBorderColor = StoneBorder,
+                            focusedTextColor = WarmParchment,
+                            unfocusedTextColor = WarmParchment
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("lan_chat_input")
+                    )
+                    Button(
+                        onClick = {
+                            if (draft.isNotBlank()) {
+                                onSend(draft.trim())
+                                draft = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MossEmerald),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("lan_chat_send_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    }
                 }
             }
         }

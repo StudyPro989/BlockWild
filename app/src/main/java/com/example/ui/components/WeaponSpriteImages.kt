@@ -210,6 +210,246 @@ object WeaponSpriteImages {
         "................"
     )
 
+    // 16x16 Flintlock Pistol
+    private val FLINTLOCK_ROWS = listOf(
+        "................",
+        "................",
+        ".............OOO",
+        "...OOOOOOOOOOHMO",
+        "..OHMMMMMMMMMMMO",
+        "..OSSSSCCSSSSOOO",
+        "..OWWWWCCWWWWO..",
+        "..OWWOOOOO......",
+        ".OWWO.O.O.......",
+        ".OWWO..O........",
+        "OWWO............",
+        "OBBO............",
+        ".OO.............",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Heavy Revolver
+    private val REVOLVER_ROWS = listOf(
+        "................",
+        "................",
+        ".............OO.",
+        "....OOOOOOOOOHMO",
+        "...OHMMMMMMMMMMO",
+        "..OISSSCCCCSSSOO",
+        "..OISSSCCCCSO...",
+        "..OWWOOOOO......",
+        ".OWWO.O.O.......",
+        ".OWWO..O........",
+        "OWWO............",
+        "OBBO............",
+        ".OO.............",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Double-Barrel Shotgun
+    private val SHOTGUN_ROWS = listOf(
+        "................",
+        "................",
+        "................",
+        ".....OOOOOOOOOOO",
+        "....OHMMMMMMMMMO",
+        "...OISSSSSSSSOOO",
+        "..OIWCCCCCCCCO..",
+        ".OWWWOOOOO......",
+        "OWWWO..O........",
+        "OWWOO...........",
+        "OBBO............",
+        ".OO.............",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Rapid SMG
+    private val SMG_ROWS = listOf(
+        "................",
+        "................",
+        ".....OOOO.......",
+        "....OHEEO.......",
+        "..OOOOOOOOOOOOOO",
+        ".OISSSSSSSSSSSMO",
+        ".OICCCCCCCCCCCOO",
+        "..OWWOOOOWWWOO..",
+        "..OWO...OWWO....",
+        ".OWO....OWWO....",
+        ".OO.....OWO.....",
+        "........OWO.....",
+        "........OOO.....",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Tactical Assault Rifle
+    private val ASSAULT_RIFLE_ROWS = listOf(
+        "................",
+        "......OOO.......",
+        ".....OICCO......",
+        "..OOOOOOOOOOOOOO",
+        ".OISSSSSSSSSSSMO",
+        "OOWWCCCCCCCCSSOO",
+        "OWWWOOWWWOOOO...",
+        "OWWO..OWWGGO....",
+        "OBO...OWWWGO....",
+        "OO.....OOOWO....",
+        "..........OO....",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Scoped Sniper Rifle
+    private val SNIPER_RIFLE_ROWS = listOf(
+        "................",
+        "....OOOOOO......",
+        "...OHEEEEMO.....",
+        "....OIIIIO......",
+        "..OOOOOOOOOOOOOO",
+        ".OISSSSSSSSSSSMO",
+        "OOWWWCCCCCCSSOOO",
+        "OWWWOOWWO.OOO...",
+        "OWWO..OWO.O.O...",
+        "OBO...OOO.......",
+        ".O..............",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Heavy LMG with Ammo Box
+    private val LMG_ROWS = listOf(
+        "................",
+        "....OOOOOO......",
+        "...OISSSSIO.....",
+        "..OOOOOOOOOOOOOO",
+        ".OISSSSSSSSSSSMO",
+        "OOWWWCCCCCCSSSOO",
+        "OWWWOOCCCCCOOO..",
+        "OWWO.OCGGGCO....",
+        "OBO..OCCCCCO....",
+        "OO....OOOOO.....",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Rotary Grenade Launcher
+    private val GRENADE_LAUNCHER_ROWS = listOf(
+        "................",
+        "................",
+        "......OOOOOO....",
+        ".....OHCCCCOO...",
+        "..OOOOOOOOOOOOO.",
+        ".OISSSCCCCSSMMO.",
+        "OOWWWCCCCCCCSSO.",
+        "OWWWOOWWWOOOOO..",
+        "OWWO..OWO.OWO...",
+        "OBO...OOO.OOO...",
+        ".O..............",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Titan Rocket Launcher
+    private val ROCKET_LAUNCHER_ROWS = listOf(
+        "................",
+        "................",
+        "............OOOO",
+        ".OOOOOOOOOOOOEEO",
+        "OICCCCCCCCCCCEEO",
+        "OISSSSSSSSSSSOEO",
+        "OICCCCCCCCCCCOOO",
+        ".OOOOOOOOOOOO...",
+        "...OWO...OWO....",
+        "...OWO...OWO....",
+        "...OOO...OOO....",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Cinder Flamethrower
+    private val FLAMETHROWER_ROWS = listOf(
+        "................",
+        "..............OO",
+        ".............OEO",
+        "..OOOOOOOOOOOOEO",
+        ".OISSSSSSSSSSSOO",
+        ".OIRRRRRRSSSSOO.",
+        ".OORRRRRROOOO...",
+        "..OWWRRRRO......",
+        "..OWOOOOO.......",
+        "..OWO...........",
+        "..OOO...........",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Prism Plasma Rifle
+    private val PLASMA_RIFLE_ROWS = listOf(
+        "................",
+        ".....OOOOO......",
+        "....OISSSIO.....",
+        "..OOOOOOOOOOOOOO",
+        ".OISSSSEEEESSSMO",
+        "OOWWWSEEEEEESSOO",
+        "OWWWOOWWWOOOOO..",
+        "OWWO..OWWGGO....",
+        "OBO...OOO.OO....",
+        ".O..............",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
+    // 16x16 Void Laser Raygun
+    private val LASER_RAYGUN_ROWS = listOf(
+        "................",
+        "....OOOOO.......",
+        "...OHEEEEO..OO..",
+        "..OOOOOOOOOOOOO.",
+        ".OISSSSSSEESSEEO",
+        ".OICCCCCCEESSEEO",
+        "..OWWOOOOWOOOOO.",
+        "..OWO..O.O..OO..",
+        ".OWWO...........",
+        ".OWO............",
+        "OPPO............",
+        ".OO.............",
+        "................",
+        "................",
+        "................",
+        "................"
+    )
+
     private val specCache: Map<ItemType, WeaponSpriteSpec> = ItemType.entries
         .filter { it.kind == ItemKind.WEAPON || it.kind == ItemKind.TOOL }
         .associateWith { buildSpec(it) }
@@ -403,6 +643,158 @@ object WeaponSpriteImages {
                 'S' to 0xFFC94718.toInt(),
                 'M' to 0xFFF57C2E.toInt(),
                 'H' to 0xFFFFB85C.toInt()
+            )
+        )
+        ItemType.FLINTLOCK_PISTOL -> WeaponSpriteSpec(
+            rows = FLINTLOCK_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF7D522D.toInt(),
+                'B' to 0xFFC79C3E.toInt(),
+                'C' to 0xFFD9B24C.toInt(),
+                'S' to 0xFF565B60.toInt(),
+                'M' to 0xFF8C9298.toInt(),
+                'H' to 0xFFC4CCD2.toInt()
+            )
+        )
+        ItemType.REVOLVER -> WeaponSpriteSpec(
+            rows = REVOLVER_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF6B4223.toInt(),
+                'B' to 0xFF3E4246.toInt(),
+                'I' to 0xFF8C9298.toInt(),
+                'C' to 0xFF6D747A.toInt(),
+                'S' to 0xFFA2A8AE.toInt(),
+                'M' to 0xFFC7CED4.toInt(),
+                'H' to 0xFFE8EEF2.toInt()
+            )
+        )
+        ItemType.SHOTGUN -> WeaponSpriteSpec(
+            rows = SHOTGUN_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF7D4B28.toInt(),
+                'B' to 0xFF4F2E18.toInt(),
+                'C' to 0xFF9E6438.toInt(),
+                'I' to 0xFF3A3E42.toInt(),
+                'S' to 0xFF72787E.toInt(),
+                'M' to 0xFF9BA2A8.toInt(),
+                'H' to 0xFFD0D8DE.toInt()
+            )
+        )
+        ItemType.SMG -> WeaponSpriteSpec(
+            rows = SMG_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF282C30.toInt(),
+                'I' to 0xFF474C52.toInt(),
+                'C' to 0xFF363A3E.toInt(),
+                'S' to 0xFF626970.toInt(),
+                'M' to 0xFF8C949C.toInt(),
+                'H' to 0xFF45E8DC.toInt(),
+                'E' to 0xFF9FFDF7.toInt()
+            )
+        )
+        ItemType.ASSAULT_RIFLE -> WeaponSpriteSpec(
+            rows = ASSAULT_RIFLE_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF383E42.toInt(),
+                'B' to 0xFF24282B.toInt(),
+                'I' to 0xFF4F565C.toInt(),
+                'C' to 0xFF697278.toInt(),
+                'G' to 0xFFC49438.toInt(),
+                'S' to 0xFF7C848C.toInt(),
+                'M' to 0xFFACB4BC.toInt()
+            )
+        )
+        ItemType.SNIPER_RIFLE -> WeaponSpriteSpec(
+            rows = SNIPER_RIFLE_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF475744.toInt(),
+                'B' to 0xFF2B3529.toInt(),
+                'I' to 0xFF33383C.toInt(),
+                'C' to 0xFF556652.toInt(),
+                'S' to 0xFF7A8288.toInt(),
+                'M' to 0xFFA2AAB0.toInt(),
+                'H' to 0xFF56E8E2.toInt(),
+                'E' to 0xFF96F9F5.toInt()
+            )
+        )
+        ItemType.LMG -> WeaponSpriteSpec(
+            rows = LMG_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF3E453C.toInt(),
+                'B' to 0xFF282C2A.toInt(),
+                'I' to 0xFF4D544A.toInt(),
+                'C' to 0xFF425438.toInt(),
+                'G' to 0xFFE3B644.toInt(),
+                'S' to 0xFF737B7E.toInt(),
+                'M' to 0xFFA0A8AC.toInt()
+            )
+        )
+        ItemType.GRENADE_LAUNCHER -> WeaponSpriteSpec(
+            rows = GRENADE_LAUNCHER_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF6B4828.toInt(),
+                'B' to 0xFF442E19.toInt(),
+                'I' to 0xFF4B5248.toInt(),
+                'C' to 0xFF5D6658.toInt(),
+                'S' to 0xFF7E868A.toInt(),
+                'M' to 0xFFAAB2B6.toInt(),
+                'H' to 0xFFE87828.toInt()
+            )
+        )
+        ItemType.ROCKET_LAUNCHER -> WeaponSpriteSpec(
+            rows = ROCKET_LAUNCHER_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF332E2A.toInt(),
+                'I' to 0xFF2E3336.toInt(),
+                'C' to 0xFF485E40.toInt(),
+                'S' to 0xFF637A58.toInt(),
+                'E' to 0xFFF2762E.toInt()
+            )
+        )
+        ItemType.FLAMETHROWER -> WeaponSpriteSpec(
+            rows = FLAMETHROWER_ROWS,
+            palette = mapOf(
+                'O' to O,
+                'W' to 0xFF2C2624.toInt(),
+                'I' to 0xFF4A4240.toInt(),
+                'R' to 0xFFD94A28.toInt(),
+                'S' to 0xFF7D7876.toInt(),
+                'E' to 0xFFFF9A2E.toInt()
+            )
+        )
+        ItemType.PLASMA_RIFLE -> WeaponSpriteSpec(
+            rows = PLASMA_RIFLE_ROWS,
+            palette = mapOf(
+                'O' to 0xFF101820.toInt(),
+                'W' to 0xFF2B3540.toInt(),
+                'B' to 0xFF1F2730.toInt(),
+                'I' to 0xFF475766.toInt(),
+                'S' to 0xFF687A8A.toInt(),
+                'G' to 0xFFF5A931.toInt(),
+                'M' to 0xFF9FB4C7.toInt(),
+                'E' to 0xFF3BEBF2.toInt()
+            )
+        )
+        ItemType.LASER_RAYGUN -> WeaponSpriteSpec(
+            rows = LASER_RAYGUN_ROWS,
+            palette = mapOf(
+                'O' to 0xFF150C24.toInt(),
+                'W' to 0xFF332247.toInt(),
+                'P' to 0xFFB94FE8.toInt(),
+                'I' to 0xFF493266.toInt(),
+                'C' to 0xFF6A4894.toInt(),
+                'S' to 0xFF9C72D4.toInt(),
+                'E' to 0xFF56E8E2.toInt(),
+                'H' to 0xFFE378FF.toInt()
             )
         )
         else -> WeaponSpriteSpec(emptyList(), emptyMap())

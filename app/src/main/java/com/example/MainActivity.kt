@@ -15,11 +15,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.engine.multiplayer.MultiplayerRole
 import com.example.engine.player.PlayerSkin
 import com.example.ui.BlockWildViewModel
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.CreateWorldScreen
 import com.example.ui.screens.GamePlayScreen
+import com.example.ui.screens.LanMultiplayerScreen
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.MyWorldsScreen
 import com.example.ui.screens.SettingsScreen
@@ -28,7 +30,9 @@ import com.example.ui.theme.BlockWildTheme
 private object Routes {
     const val MAIN_MENU = "main_menu"
     const val CREATE_WORLD = "create_world"
+    const val CREATE_WORLD_MP = "create_world_multiplayer"
     const val MY_WORLDS = "my_worlds"
+    const val MULTIPLAYER = "multiplayer"
     const val SETTINGS = "settings"
     const val ABOUT = "about"
     const val PLAY = "play"
@@ -72,6 +76,9 @@ class MainActivity : ComponentActivity() {
                 val settings by vm.settings.collectAsStateWithLifecycle()
                 val activeEngine by vm.activeEngine.collectAsStateWithLifecycle()
                 val saveBannerVisible by vm.saveBannerVisible.collectAsStateWithLifecycle()
+                val lanUiState by vm.lanUiState.collectAsStateWithLifecycle()
+                val lanConnecting by vm.lanConnecting.collectAsStateWithLifecycle()
+                val selectedMultiplayerWorldId by vm.selectedMultiplayerWorldId.collectAsStateWithLifecycle()
 
                 val navController = rememberNavController()
 
@@ -96,6 +103,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onCreateWorld = { navController.navigate(Routes.CREATE_WORLD) },
                             onMyWorlds = { navController.navigate(Routes.MY_WORLDS) },
+                            onMultiplayer = {
+                                vm.refreshLanWifiStatus()
+                                navController.navigate(Routes.MULTIPLAYER)
+                            },
                             onSettings = { navController.navigate(Routes.SETTINGS) },
                             onAbout = { navController.navigate(Routes.ABOUT) }
                         )
@@ -115,6 +126,18 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    composable(Routes.CREATE_WORLD_MP) {
+                        CreateWorldScreen(
+                            submitLabel = "Save & Choose for Wi-Fi",
+                            onBack = { navController.popBackStack() },
+                            onCreateWorld = { name, seed, mode, difficulty ->
+                                vm.createWorldForMultiplayer(name, seed, mode, difficulty) {
+                                    navController.popBackStack()
+                                }
+                            }
+                        )
+                    }
+
                     composable(Routes.MY_WORLDS) {
                         MyWorldsScreen(
                             worlds = worlds,
@@ -128,8 +151,45 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onHostWorld = { worldId ->
+                                vm.selectMultiplayerWorld(worldId)
+                                vm.refreshLanWifiStatus()
+                                navController.navigate(Routes.MULTIPLAYER)
+                            },
                             onRenameWorld = { id, newName -> vm.renameWorld(id, newName) },
                             onDeleteWorld = { id -> vm.deleteWorld(id) }
+                        )
+                    }
+
+                    composable(Routes.MULTIPLAYER) {
+                        LanMultiplayerScreen(
+                            uiState = lanUiState,
+                            savedWorlds = worlds,
+                            selectedWorldId = selectedMultiplayerWorldId,
+                            initialPlayerName = vm.localPlayerName,
+                            isConnecting = lanConnecting,
+                            onRefreshWifi = { vm.refreshLanWifiStatus() },
+                            onStartScan = { vm.startLanScan() },
+                            onStopScan = { vm.stopLanScan() },
+                            onSelectWorld = { worldId -> vm.selectMultiplayerWorld(worldId) },
+                            onCreateWorld = { navController.navigate(Routes.CREATE_WORLD_MP) },
+                            onHostWorld = { worldId, pName ->
+                                vm.hostWorldOnLan(worldId, pName) {
+                                    navController.navigate(Routes.PLAY) {
+                                        popUpTo(Routes.MAIN_MENU)
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
+                            onJoinHost = { hostIp, port, pName ->
+                                vm.joinLanHost(hostIp, port, pName) {
+                                    navController.navigate(Routes.PLAY) {
+                                        popUpTo(Routes.MAIN_MENU)
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
@@ -156,6 +216,18 @@ class MainActivity : ComponentActivity() {
                                 onSaveWorld = { vm.saveActiveWorld(showBanner = true) },
                                 onApplyPreset = { preset -> vm.applyGraphicsPreset(preset) },
                                 onUpdateSettings = { transform -> vm.updateSettings(transform) },
+                                onToggleLanHost = {
+                                    if (lanUiState.role == MultiplayerRole.OFFLINE) {
+                                        vm.hostWorldOnLan(
+                                            worldId = engine.worldEntity.worldId,
+                                            playerName = vm.localPlayerName,
+                                            onReady = {}
+                                        )
+                                    } else {
+                                        vm.stopLanMultiplayer()
+                                    }
+                                },
+                                onSendLanChat = { text -> vm.sendLanChat(text) },
                                 onRegisterControllerListener = { listener -> activeGameplayListener = listener },
                                 onExitToMenu = {
                                     activeGameplayListener = null

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terrain
@@ -83,6 +84,7 @@ fun MainMenuScreen(
     onContinueLatest: (String) -> Unit,
     onCreateWorld: () -> Unit,
     onMyWorlds: () -> Unit,
+    onMultiplayer: () -> Unit = {},
     onSettings: () -> Unit,
     onAbout: () -> Unit
 ) {
@@ -252,6 +254,27 @@ fun MainMenuScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("${stringResource(R.string.menu_my_worlds)} ($worldCount)", maxLines = 1)
                     }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = onMultiplayer,
+                    border = BorderStroke(1.dp, MossEmerald.copy(alpha = 0.8f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MossStoneSurface.copy(alpha = 0.88f),
+                        contentColor = WarmParchment
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 360.dp)
+                        .height(48.dp)
+                        .testTag("menu_multiplayer_button")
+                ) {
+                    Icon(Icons.Filled.Lan, contentDescription = null, tint = MossEmerald, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.menu_multiplayer), maxLines = 1)
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))

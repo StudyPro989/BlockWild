@@ -19,6 +19,7 @@ data class GamepadAxesState(
 
 interface ConsoleControllerActions {
     fun onPrimaryActionTap()
+    fun onFireChanged(held: Boolean) {}
     fun onJumpChanged(held: Boolean)
     fun onBreakChanged(held: Boolean)
     fun onSneakToggle()
@@ -122,6 +123,9 @@ class GamepadInputHandler(
         if (breakHeld != lastAxes.breakHeld) {
             actions.onBreakChanged(breakHeld)
         }
+        if (placeHeld != lastAxes.placeHeld) {
+            actions.onFireChanged(placeHeld)
+        }
         if (placeHeld && !lastAxes.placeHeld) {
             actions.onPrimaryActionTap()
         }
@@ -197,6 +201,7 @@ class GamepadInputHandler(
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_R2 -> {
+                actions.onFireChanged(isDown)
                 if (isDown && repeatCount == 0) actions.onPrimaryActionTap()
                 return true
             }

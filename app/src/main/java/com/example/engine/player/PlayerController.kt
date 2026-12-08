@@ -13,7 +13,8 @@ data class InputSnapshot(
     val moveStrafe: Float = 0f,
     val jumpHeld: Boolean = false,
     val sneakHeld: Boolean = false,
-    val isBreaking: Boolean = false
+    val isBreaking: Boolean = false,
+    val isFiring: Boolean = false
 )
 
 class PlayerController(

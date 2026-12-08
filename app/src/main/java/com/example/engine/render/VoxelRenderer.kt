@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import com.example.engine.block.BlockType
+import com.example.engine.block.GunCatalog
 import com.example.engine.block.ItemKind
 import com.example.engine.block.ItemType
 import com.example.engine.creature.CreatureRenderData
@@ -44,6 +45,21 @@ class ChunkGpuBuffers(
     val translucentIndexCount: Int
 )
 
+data class RemotePlayerRenderData(
+    val playerId: String,
+    val name: String,
+    val skin: PlayerSkin,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val yawRad: Float,
+    val walkPhase: Float,
+    val heldItemId: Int,
+    val isBreaking: Boolean,
+    val isSneaking: Boolean,
+    val isSprinting: Boolean
+)
+
 data class RenderSnapshot(
     val cameraX: Float = 0f,
     val cameraY: Float = 60f,
@@ -79,7 +95,8 @@ data class RenderSnapshot(
     val weatherIntensity: Float = 0f,
     val lightningFlash: Float = 0f,
     val particles: List<ParticleRenderData> = emptyList(),
-    val creatures: List<CreatureRenderData> = emptyList()
+    val creatures: List<CreatureRenderData> = emptyList(),
+    val remotePlayers: List<RemotePlayerRenderData> = emptyList()
 )
 
 class VoxelRenderer(
@@ -324,9 +341,12 @@ class VoxelRenderer(
         }
         GLES30.glBindVertexArray(0)
 
-        // 3. Third-person Player Voxel Avatar
+        // 3. Third-person Player Voxel Avatar & Same-Wi-Fi Remote Peers
         if (snap.isThirdPerson) {
             renderPlayerAvatar(snap)
+        }
+        if (snap.remotePlayers.isNotEmpty()) {
+            renderRemotePlayers(snap.remotePlayers)
         }
 
         // 3b. Original 3D Voxel Wildlife
@@ -568,24 +588,78 @@ class VoxelRenderer(
     }
 
     private fun renderPlayerAvatar(snap: RenderSnapshot) {
+        renderCharacterRig(
+            px = snap.playerX,
+            py = snap.playerY,
+            pz = snap.playerZ,
+            yawRad = snap.playerYawRad,
+            walkPhase = snap.walkPhase,
+            skin = snap.playerSkin,
+            heldItemId = snap.heldItemId,
+            isBreaking = snap.isBreaking,
+            isSneaking = snap.isSneaking,
+            isSprinting = snap.isSprinting,
+            isFlying = snap.isFlying,
+            isInWater = snap.isInWater,
+            actionSwingProgress = snap.actionSwingProgress,
+            showPeerBeacon = false
+        )
+    }
+
+    private fun renderRemotePlayers(peers: List<RemotePlayerRenderData>) {
+        for (peer in peers) {
+            renderCharacterRig(
+                px = peer.x,
+                py = peer.y,
+                pz = peer.z,
+                yawRad = peer.yawRad,
+                walkPhase = peer.walkPhase,
+                skin = peer.skin,
+                heldItemId = peer.heldItemId,
+                isBreaking = peer.isBreaking,
+                isSneaking = peer.isSneaking,
+                isSprinting = peer.isSprinting,
+                isFlying = false,
+                isInWater = false,
+                actionSwingProgress = 0f,
+                showPeerBeacon = true
+            )
+        }
+    }
+
+    private fun renderCharacterRig(
+        px: Float,
+        py: Float,
+        pz: Float,
+        yawRad: Float,
+        walkPhase: Float,
+        skin: PlayerSkin,
+        heldItemId: Int,
+        isBreaking: Boolean,
+        isSneaking: Boolean,
+        isSprinting: Boolean,
+        isFlying: Boolean,
+        isInWater: Boolean,
+        actionSwingProgress: Float,
+        showPeerBeacon: Boolean
+    ) {
         val sp = simpleShader ?: return
         sp.use()
         val mvpLoc = sp.uniformLocation("uModelViewProj")
         val colorLoc = sp.uniformLocation("uColor")
 
-        val yawDeg = Math.toDegrees(-snap.playerYawRad.toDouble()).toFloat()
-        val swingAmp = if (snap.isSprinting) 36f else 28f
-        val swing = sin(snap.walkPhase) * swingAmp
-        val skin = snap.playerSkin
-        val actionArc = sin(snap.actionSwingProgress * PI.toFloat()) * -52f
-        val breakSwing = if (snap.isBreaking) -sin(elapsedTime * 16f) * 32f - 28f else actionArc
+        val yawDeg = Math.toDegrees(-yawRad.toDouble()).toFloat()
+        val swingAmp = if (isSprinting) 36f else 28f
+        val swing = sin(walkPhase) * swingAmp
+        val actionArc = sin(actionSwingProgress * PI.toFloat()) * -52f
+        val breakSwing = if (isBreaking) -sin(elapsedTime * 16f) * 32f - 28f else actionArc
         val breathBob = sin(elapsedTime * 2.4f) * 0.015f
         val bodyTiltX = when {
-            snap.isFlying || snap.isInWater -> -24f
-            snap.isSneaking -> -18f
+            isFlying || isInWater -> -24f
+            isSneaking -> -18f
             else -> 0f
         }
-        val crouchDrop = if (snap.isSneaking) -0.14f else 0f
+        val crouchDrop = if (isSneaking) -0.14f else 0f
 
         fun drawPart(
             ox: Float, oy: Float, oz: Float,
@@ -597,7 +671,7 @@ class VoxelRenderer(
         ) {
             val (r, g, b) = skin.rgb(argb)
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, snap.playerX, snap.playerY, snap.playerZ)
+            Matrix.translateM(modelMatrix, 0, px, py, pz)
             Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
             if (applyUpperTilt && bodyTiltX != 0f) {
                 Matrix.translateM(modelMatrix, 0, 0f, 0.72f + crouchDrop, 0f)
@@ -633,7 +707,7 @@ class VoxelRenderer(
                 drawPart(0f, 1.06f, 0.22f, 0.38f, 0.12f, 0.18f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
             }
             BackAccessory.CAPE -> {
-                val capeSway = 10f + kotlin.math.abs(swing) * 0.45f + (if (snap.isSprinting) 12f else 0f)
+                val capeSway = 10f + kotlin.math.abs(swing) * 0.45f + (if (isSprinting) 12f else 0f)
                 drawPart(0f, 0.42f, 0.17f, 0.44f, 0.88f, 0.06f, capeSway, 0.88f, skin.backAccessoryColor, applyUpperTilt = true)
             }
             BackAccessory.QUIVER -> {
@@ -653,9 +727,9 @@ class VoxelRenderer(
         drawPart(0.34f, 0.68f, 0f, 0.18f, 0.26f, 0.18f, rightRot, 0.64f, skin.skinColor, applyUpperTilt = true)
 
         // Right-hand Held Item in 3rd-person
-        if (snap.heldItemId > 0) {
-            val block = BlockType.fromItemId(snap.heldItemId)
-            val item = ItemType.fromId(snap.heldItemId)
+        if (heldItemId > 0) {
+            val block = BlockType.fromItemId(heldItemId)
+            val item = ItemType.fromId(heldItemId)
             val heldArgb = block?.swatchColor ?: item?.swatchColor ?: 0xFFA0A0A0L
             val weaponParts = if (item != null) WeaponModels3D.partsFor(item) else emptyList()
             if (block != null) {
@@ -666,7 +740,7 @@ class VoxelRenderer(
                     val (pr, pg, pb) = skin.rgb(part.argb)
                     val factor = if (part.emissive) 1.0f else part.shade * 0.96f
                     Matrix.setIdentityM(modelMatrix, 0)
-                    Matrix.translateM(modelMatrix, 0, snap.playerX, snap.playerY, snap.playerZ)
+                    Matrix.translateM(modelMatrix, 0, px, py, pz)
                     Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
                     if (bodyTiltX != 0f) {
                         Matrix.translateM(modelMatrix, 0, 0f, 0.72f + crouchDrop, 0f)
@@ -725,6 +799,22 @@ class VoxelRenderer(
                 drawPart(0f, 1.68f, 0f, 0.44f, 0.12f, 0.44f, 0f, 0f, skin.hairOrHelmColor, applyUpperTilt = true)
                 drawPart(0f, 1.64f, -0.24f, 0.38f, 0.05f, 0.14f, 0f, 0f, skin.tunicAccentColor, applyUpperTilt = true)
             }
+        }
+
+        // Overhead spinning LAN beacon crystal for Same-Wi-Fi teammates
+        if (showPeerBeacon) {
+            val bob = sin(elapsedTime * 3.2f) * 0.06f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, px, py + 2.08f + crouchDrop + bob, pz)
+            Matrix.rotateM(modelMatrix, 0, elapsedTime * 110f, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, 45f, 1f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, 0.16f, 0.16f, 0.16f)
+            Matrix.translateM(modelMatrix, 0, -0.5f, -0.5f, -0.5f)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(colorLoc, 0.24f, 0.92f, 0.74f, 1f)
+            GLES30.glBindVertexArray(unitCubeVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
         }
         GLES30.glBindVertexArray(0)
     }
@@ -811,15 +901,25 @@ class VoxelRenderer(
             )
             val weaponParts = WeaponModels3D.partsFor(item)
             if (weaponParts.isNotEmpty()) {
+                val isGun = GunCatalog.isFirearm(item)
                 GLES30.glBindVertexArray(unitCubeVao)
                 for (part in weaponParts) {
                     val (pr, pg, pb) = skin.rgb(part.argb)
                     val factor = if (part.emissive) 1.0f else part.shade * lightScale
                     Matrix.setIdentityM(modelMatrix, 0)
-                    Matrix.translateM(modelMatrix, 0, 0.48f + bobX, -0.34f - bobY - equipDip, -0.92f - swingPush)
-                    Matrix.rotateM(modelMatrix, 0, -20f + swingAngle, 1f, 0f, 0f)
-                    Matrix.rotateM(modelMatrix, 0, -24f, 0f, 1f, 0f)
-                    Matrix.rotateM(modelMatrix, 0, 22f, 0f, 0f, 1f)
+                    if (isGun) {
+                        val recoilKick = actionArc * 0.09f
+                        val recoilRise = actionArc * 11f
+                        Matrix.translateM(modelMatrix, 0, 0.36f + bobX * 0.6f, -0.26f - bobY * 0.7f - equipDip, -0.78f + recoilKick)
+                        Matrix.rotateM(modelMatrix, 0, -76f + recoilRise, 1f, 0f, 0f)
+                        Matrix.rotateM(modelMatrix, 0, -7f, 0f, 1f, 0f)
+                        Matrix.rotateM(modelMatrix, 0, 4f, 0f, 0f, 1f)
+                    } else {
+                        Matrix.translateM(modelMatrix, 0, 0.48f + bobX, -0.34f - bobY - equipDip, -0.92f - swingPush)
+                        Matrix.rotateM(modelMatrix, 0, -20f + swingAngle, 1f, 0f, 0f)
+                        Matrix.rotateM(modelMatrix, 0, -24f, 0f, 1f, 0f)
+                        Matrix.rotateM(modelMatrix, 0, 22f, 0f, 0f, 1f)
+                    }
                     Matrix.translateM(modelMatrix, 0, part.ox, part.oy, part.oz)
                     if (part.rx != 0f) Matrix.rotateM(modelMatrix, 0, part.rx, 1f, 0f, 0f)
                     if (part.ry != 0f) Matrix.rotateM(modelMatrix, 0, part.ry, 0f, 1f, 0f)
@@ -947,6 +1047,185 @@ class VoxelRenderer(
                     drawBox(c.x, c.y, c.z, yawDeg, 0.08f, 0f, 0f, 0.12f, 0.22f, 0.12f, -swing, 0f, 0.22f, 0.80f, 0.76f, 0.68f, f)
                     drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.22f, 0f, 0.32f, 0.28f, 0.32f, 0f, 0f, 0f, 0.85f, 0.81f, 0.72f, f)
                     drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.48f, 0f, 0.56f, 0.24f, 0.56f, 0f, 0f, 0f, 0.64f, 0.25f, 0.22f, f)
+                }
+                CreatureSpecies.WOOL_SHEEP -> {
+                    // Slender dark hooves & legs
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.15f, 0f, 0.22f, 0.13f, 0.42f, 0.13f, swing, 0f, 0.42f, 0.28f, 0.22f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.15f, 0f, 0.22f, 0.13f, 0.42f, 0.13f, -swing, 0f, 0.42f, 0.28f, 0.22f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.15f, 0f, -0.22f, 0.13f, 0.42f, 0.13f, -swing, 0f, 0.42f, 0.28f, 0.22f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.15f, 0f, -0.22f, 0.13f, 0.42f, 0.13f, swing, 0f, 0.42f, 0.28f, 0.22f, 0.18f, f)
+                    // Fluffy cream wool coat
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.40f, 0f, 0.56f, 0.48f, 0.78f, 0f, 0f, 0f, 0.94f, 0.92f, 0.87f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.46f, 0f, 0.64f, 0.34f, 0.60f, 0f, 0f, 0f, 0.88f, 0.85f, 0.80f, f)
+                    // Dark face, woolly crest & side ears
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.56f, -0.46f, 0.28f, 0.28f, 0.30f, 0f, 0f, 0f, 0.36f, 0.29f, 0.24f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.82f, -0.44f, 0.30f, 0.12f, 0.26f, 0f, 0f, 0f, 0.94f, 0.92f, 0.87f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 0.66f, -0.44f, 0.10f, 0.08f, 0.14f, 0f, 18f, 0f, 0.30f, 0.24f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 0.66f, -0.44f, 0.10f, 0.08f, 0.14f, 0f, -18f, 0f, 0.30f, 0.24f, 0.20f, f)
+                }
+                CreatureSpecies.MEADOW_RABBIT -> {
+                    // Hopping hind paws & tiny forepaws
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.11f, 0f, 0.12f, 0.09f, 0.12f, 0.18f, swing * 0.8f, 0f, 0.12f, 0.72f, 0.60f, 0.46f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.11f, 0f, 0.12f, 0.09f, 0.12f, 0.18f, swing * 0.8f, 0f, 0.12f, 0.72f, 0.60f, 0.46f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.08f, 0f, 0.26f, 0.24f, 0.34f, 0f, 0f, 0f, 0.78f, 0.65f, 0.50f, f)
+                    // White fluffy bobtail
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.16f, 0.20f, 0.10f, 0.10f, 0.10f, 0f, 0f, 0f, 0.96f, 0.95f, 0.92f, f)
+                    // Head, nose & tall ears
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.28f, -0.18f, 0.22f, 0.20f, 0.22f, 0f, 0f, 0f, 0.82f, 0.69f, 0.54f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.34f, -0.30f, 0.06f, 0.05f, 0.04f, 0f, 0f, 0f, 0.94f, 0.62f, 0.65f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.06f, 0.46f, -0.14f, 0.06f, 0.20f, 0.06f, -8f, 8f, 0f, 0.78f, 0.65f, 0.50f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.06f, 0.46f, -0.14f, 0.06f, 0.20f, 0.06f, -8f, -8f, 0f, 0.78f, 0.65f, 0.50f, f)
+                }
+                CreatureSpecies.TIMBER_WOLF -> {
+                    val tailWag = sin(elapsedTime * 7f + c.x) * 20f
+                    // 4 wolf legs
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.13f, 0f, 0.24f, 0.12f, 0.40f, 0.12f, swing, 0f, 0.40f, 0.54f, 0.55f, 0.58f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.13f, 0f, 0.24f, 0.12f, 0.40f, 0.12f, -swing, 0f, 0.40f, 0.54f, 0.55f, 0.58f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.13f, 0f, -0.22f, 0.12f, 0.40f, 0.12f, -swing, 0f, 0.40f, 0.54f, 0.55f, 0.58f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.13f, 0f, -0.22f, 0.12f, 0.40f, 0.12f, swing, 0f, 0.40f, 0.54f, 0.55f, 0.58f, f)
+                    // Wolf torso & chest ruff
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.38f, 0f, 0.38f, 0.34f, 0.70f, 0f, 0f, 0f, 0.60f, 0.61f, 0.64f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.40f, -0.24f, 0.44f, 0.38f, 0.30f, 0f, 0f, 0f, 0.72f, 0.72f, 0.74f, f)
+                    // Bushy wagging tail
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.52f, 0.44f, 0.12f, 0.14f, 0.36f, -24f, tailWag, 0f, 0.52f, 0.53f, 0.56f, f)
+                    // Head, muzzle, pointed ears
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.56f, -0.46f, 0.28f, 0.26f, 0.28f, 0f, 0f, 0f, 0.62f, 0.63f, 0.66f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.58f, -0.64f, 0.16f, 0.12f, 0.16f, 0f, 0f, 0f, 0.46f, 0.47f, 0.50f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.09f, 0.80f, -0.42f, 0.08f, 0.12f, 0.06f, 0f, 0f, 0f, 0.48f, 0.49f, 0.52f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.09f, 0.80f, -0.42f, 0.08f, 0.12f, 0.06f, 0f, 0f, 0f, 0.48f, 0.49f, 0.52f, f)
+                }
+                CreatureSpecies.HIGHLAND_BEAR -> {
+                    // Heavy grizzly limbs
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.24f, 0f, 0.30f, 0.22f, 0.46f, 0.22f, swing * 0.75f, 0f, 0.46f, 0.34f, 0.22f, 0.14f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.24f, 0f, 0.30f, 0.22f, 0.46f, 0.22f, -swing * 0.75f, 0f, 0.46f, 0.34f, 0.22f, 0.14f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.24f, 0f, -0.30f, 0.22f, 0.46f, 0.22f, -swing * 0.75f, 0f, 0.46f, 0.34f, 0.22f, 0.14f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.24f, 0f, -0.30f, 0.22f, 0.46f, 0.22f, swing * 0.75f, 0f, 0.46f, 0.34f, 0.22f, 0.14f, f)
+                    // Massive torso & shoulder hump
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.44f, 0f, 0.74f, 0.64f, 1.02f, 0f, 0f, 0f, 0.42f, 0.28f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.92f, -0.20f, 0.60f, 0.22f, 0.46f, 0f, 0f, 0f, 0.38f, 0.25f, 0.16f, f)
+                    // Bear head, pale muzzle & round ears
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.68f, -0.60f, 0.46f, 0.42f, 0.40f, 0f, 0f, 0f, 0.40f, 0.26f, 0.17f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.72f, -0.84f, 0.24f, 0.18f, 0.18f, 0f, 0f, 0f, 0.62f, 0.46f, 0.34f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 1.08f, -0.56f, 0.11f, 0.11f, 0.08f, 0f, 0f, 0f, 0.36f, 0.23f, 0.15f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 1.08f, -0.56f, 0.11f, 0.11f, 0.08f, 0f, 0f, 0f, 0.36f, 0.23f, 0.15f, f)
+                }
+                CreatureSpecies.FROST_FOX -> {
+                    val tailSwish = sin(elapsedTime * 6f + c.z) * 18f
+                    // Dark arctic paws
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.11f, 0f, 0.18f, 0.10f, 0.28f, 0.10f, swing, 0f, 0.28f, 0.22f, 0.24f, 0.30f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.11f, 0f, 0.18f, 0.10f, 0.28f, 0.10f, -swing, 0f, 0.28f, 0.22f, 0.24f, 0.30f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.11f, 0f, -0.18f, 0.10f, 0.28f, 0.10f, -swing, 0f, 0.28f, 0.22f, 0.24f, 0.30f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.11f, 0f, -0.18f, 0.10f, 0.28f, 0.10f, swing, 0f, 0.28f, 0.22f, 0.24f, 0.30f, f)
+                    // Snow-white torso
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.26f, 0f, 0.32f, 0.26f, 0.56f, 0f, 0f, 0f, 0.92f, 0.95f, 0.98f, f)
+                    // Fluffy frost tail
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.34f, 0.40f, 0.16f, 0.16f, 0.38f, -12f, tailSwish, 0f, 0.85f, 0.91f, 0.96f, f)
+                    // Fox head, pointed snout & tall ears
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.38f, -0.36f, 0.26f, 0.22f, 0.24f, 0f, 0f, 0f, 0.94f, 0.96f, 0.99f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.40f, -0.52f, 0.14f, 0.10f, 0.14f, 0f, 0f, 0f, 0.78f, 0.84f, 0.90f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.09f, 0.58f, -0.34f, 0.08f, 0.12f, 0.06f, 0f, 0f, 0f, 0.74f, 0.82f, 0.90f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.09f, 0.58f, -0.34f, 0.08f, 0.12f, 0.06f, 0f, 0f, 0f, 0.74f, 0.82f, 0.90f, f)
+                }
+                CreatureSpecies.GLACIER_PENGUIN -> {
+                    val flap = sin(elapsedTime * 7f + c.x) * 18f
+                    // Orange webbed feet
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.10f, 0f, -0.04f, 0.12f, 0.08f, 0.18f, swing * 0.6f, 0f, 0.08f, 0.92f, 0.58f, 0.18f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.10f, 0f, -0.04f, 0.12f, 0.08f, 0.18f, -swing * 0.6f, 0f, 0.08f, 0.92f, 0.58f, 0.18f, f)
+                    // Plump tuxedo back & snow belly
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.08f, 0.02f, 0.34f, 0.46f, 0.28f, 0f, 0f, 0f, 0.16f, 0.20f, 0.28f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.12f, -0.12f, 0.26f, 0.38f, 0.08f, 0f, 0f, 0f, 0.94f, 0.96f, 0.98f, f)
+                    // Flippers
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.21f, 0.18f, 0f, 0.07f, 0.32f, 0.16f, 0f, 12f + flap, 0.32f, 0.18f, 0.22f, 0.30f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.21f, 0.18f, 0f, 0.07f, 0.32f, 0.16f, 0f, -12f - flap, 0.32f, 0.18f, 0.22f, 0.30f, f)
+                    // Head & orange beak
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.54f, 0f, 0.28f, 0.24f, 0.26f, 0f, 0f, 0f, 0.16f, 0.20f, 0.28f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.60f, -0.18f, 0.12f, 0.07f, 0.12f, 0f, 0f, 0f, 0.94f, 0.62f, 0.18f, false)
+                }
+                CreatureSpecies.MOUNTAIN_GOAT -> {
+                    // Sturdy slate hooves
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.14f, 0f, 0.22f, 0.12f, 0.40f, 0.12f, swing, 0f, 0.40f, 0.32f, 0.33f, 0.35f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.14f, 0f, 0.22f, 0.12f, 0.40f, 0.12f, -swing, 0f, 0.40f, 0.32f, 0.33f, 0.35f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.14f, 0f, -0.22f, 0.12f, 0.40f, 0.12f, -swing, 0f, 0.40f, 0.32f, 0.33f, 0.35f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.14f, 0f, -0.22f, 0.12f, 0.40f, 0.12f, swing, 0f, 0.40f, 0.32f, 0.33f, 0.35f, f)
+                    // Cream/slate cliff goat coat
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.38f, 0f, 0.40f, 0.38f, 0.68f, 0f, 0f, 0f, 0.86f, 0.85f, 0.80f, f)
+                    // Head, goat beard, curved horns
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.62f, -0.40f, 0.24f, 0.26f, 0.30f, 0f, 0f, 0f, 0.78f, 0.76f, 0.72f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.48f, -0.48f, 0.08f, 0.14f, 0.08f, 0f, 0f, 0f, 0.62f, 0.60f, 0.56f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.09f, 0.84f, -0.32f, 0.07f, 0.22f, 0.08f, -28f, 10f, 0f, 0.42f, 0.38f, 0.32f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.09f, 0.84f, -0.32f, 0.07f, 0.22f, 0.08f, -28f, -10f, 0f, 0.42f, 0.38f, 0.32f, f)
+                }
+                CreatureSpecies.DESERT_CAMEL -> {
+                    // Long desert legs
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 0f, 0.34f, 0.16f, 0.78f, 0.16f, swing * 0.8f, 0f, 0.78f, 0.76f, 0.62f, 0.38f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 0f, 0.34f, 0.16f, 0.78f, 0.16f, -swing * 0.8f, 0f, 0.78f, 0.76f, 0.62f, 0.38f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 0f, -0.34f, 0.16f, 0.78f, 0.16f, -swing * 0.8f, 0f, 0.78f, 0.76f, 0.62f, 0.38f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 0f, -0.34f, 0.16f, 0.78f, 0.16f, swing * 0.8f, 0f, 0.78f, 0.76f, 0.62f, 0.38f, f)
+                    // Sandy body & twin humps
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.76f, 0f, 0.56f, 0.46f, 1.02f, 0f, 0f, 0f, 0.84f, 0.69f, 0.42f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.20f, -0.16f, 0.38f, 0.28f, 0.32f, 0f, 0f, 0f, 0.78f, 0.62f, 0.36f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.20f, 0.24f, 0.38f, 0.28f, 0.32f, 0f, 0f, 0f, 0.78f, 0.62f, 0.36f, f)
+                    // Long curved neck & camel head
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.12f, -0.58f, 0.22f, 0.56f, 0.22f, -18f, 0f, 0f, 0.82f, 0.67f, 0.40f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 1.56f, -0.78f, 0.28f, 0.26f, 0.40f, 0f, 0f, 0f, 0.86f, 0.71f, 0.44f, f)
+                }
+                CreatureSpecies.JUNGLE_PARROT -> {
+                    val flap = sin(elapsedTime * 13f + c.x) * 34f
+                    // Scarlet body & cobalt-emerald wings
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.14f, 0f, 0.20f, 0.22f, 0.32f, 0f, 0f, 0f, 0.88f, 0.24f, 0.22f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.30f, -0.16f, 0.18f, 0.18f, 0.18f, 0f, 0f, 0f, 0.92f, 0.28f, 0.24f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.34f, -0.28f, 0.08f, 0.08f, 0.10f, 0f, 0f, 0f, 0.95f, 0.80f, 0.22f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.14f, 0.20f, 0f, 0.06f, 0.16f, 0.28f, 0f, flap, 0.16f, 0.18f, 0.48f, 0.86f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.14f, 0.20f, 0f, 0.06f, 0.16f, 0.28f, 0f, -flap, 0.16f, 0.18f, 0.48f, 0.86f, f)
+                    // Golden tail feathers
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.12f, 0.24f, 0.10f, 0.08f, 0.26f, 16f, 0f, 0f, 0.24f, 0.72f, 0.40f, f)
+                }
+                CreatureSpecies.JUNGLE_PANTHER -> {
+                    val tailSway = sin(elapsedTime * 5f + c.z) * 20f
+                    // Sleek prowling obsidian feline
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.15f, 0f, 0.26f, 0.13f, 0.42f, 0.13f, swing, 0f, 0.42f, 0.16f, 0.16f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.15f, 0f, 0.26f, 0.13f, 0.42f, 0.13f, -swing, 0f, 0.42f, 0.16f, 0.16f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.15f, 0f, -0.26f, 0.13f, 0.42f, 0.13f, -swing, 0f, 0.42f, 0.16f, 0.16f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.15f, 0f, -0.26f, 0.13f, 0.42f, 0.13f, swing, 0f, 0.42f, 0.16f, 0.16f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.40f, 0f, 0.40f, 0.34f, 0.84f, 0f, 0f, 0f, 0.20f, 0.20f, 0.25f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.56f, -0.48f, 0.28f, 0.24f, 0.28f, 0f, 0f, 0f, 0.18f, 0.18f, 0.23f, f)
+                    // Jade eyes & sweeping tail
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.08f, 0.66f, -0.63f, 0.06f, 0.05f, 0.04f, 0f, 0f, 0f, 0.36f, 0.92f, 0.52f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.08f, 0.66f, -0.63f, 0.06f, 0.05f, 0.04f, 0f, 0f, 0f, 0.36f, 0.92f, 0.52f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.48f, 0.52f, 0.10f, 0.10f, 0.44f, -18f, tailSway, 0f, 0.16f, 0.16f, 0.20f, f)
+                }
+                CreatureSpecies.SWAMP_FROG -> {
+                    // Squat emerald frog body, throat & bulging golden eyes
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 0f, 0.10f, 0.12f, 0.16f, 0.20f, swing * 0.7f, 0f, 0.16f, 0.24f, 0.56f, 0.26f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 0f, 0.10f, 0.12f, 0.16f, 0.20f, swing * 0.7f, 0f, 0.16f, 0.24f, 0.56f, 0.26f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.08f, 0f, 0.34f, 0.20f, 0.36f, 0f, 0f, 0f, 0.32f, 0.68f, 0.34f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.04f, -0.14f, 0.26f, 0.12f, 0.14f, 0f, 0f, 0f, 0.84f, 0.78f, 0.46f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.11f, 0.26f, -0.10f, 0.10f, 0.10f, 0.10f, 0f, 0f, 0f, 0.94f, 0.76f, 0.24f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.11f, 0.26f, -0.10f, 0.10f, 0.10f, 0.10f, 0f, 0f, 0f, 0.94f, 0.76f, 0.24f, false)
+                }
+                CreatureSpecies.SEA_TURTLE -> {
+                    val stroke = sin(elapsedTime * 5f + c.x) * 26f
+                    // Domed sea shell + belly plate
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.10f, 0f, 0.58f, 0.16f, 0.68f, 0f, 0f, 0f, 0.78f, 0.74f, 0.52f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.24f, 0f, 0.50f, 0.20f, 0.60f, 0f, 0f, 0f, 0.24f, 0.52f, 0.34f, f)
+                    // 4 rowing flippers
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.40f, 0.12f, -0.18f, 0.28f, 0.08f, 0.16f, 0f, stroke, 0f, 0.30f, 0.62f, 0.42f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.40f, 0.12f, -0.18f, 0.28f, 0.08f, 0.16f, 0f, -stroke, 0f, 0.30f, 0.62f, 0.42f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.34f, 0.12f, 0.24f, 0.20f, 0.07f, 0.14f, 0f, -stroke * 0.7f, 0f, 0.28f, 0.58f, 0.40f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.34f, 0.12f, 0.24f, 0.20f, 0.07f, 0.14f, 0f, stroke * 0.7f, 0f, 0.28f, 0.58f, 0.40f, f)
+                    // Head
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.16f, -0.44f, 0.22f, 0.18f, 0.24f, 0f, 0f, 0f, 0.34f, 0.66f, 0.44f, f)
+                }
+                CreatureSpecies.HONEY_BEE -> {
+                    val buzz = sin(elapsedTime * 22f + c.z) * 32f
+                    // Fuzzy gold-and-ebony striped bee torso
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.14f, -0.10f, 0.24f, 0.22f, 0.18f, 0f, 0f, 0f, 0.94f, 0.76f, 0.20f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.14f, 0.06f, 0.24f, 0.22f, 0.14f, 0f, 0f, 0f, 0.18f, 0.15f, 0.14f, f)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.14f, 0.18f, 0.20f, 0.18f, 0.12f, 0f, 0f, 0f, 0.94f, 0.76f, 0.20f, f)
+                    // Translucent-look pale wings & tiny stinger
+                    drawBox(c.x, c.y, c.z, yawDeg, -0.18f, 0.34f, 0f, 0.22f, 0.04f, 0.16f, 0f, buzz, 0f, 0.88f, 0.94f, 0.98f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0.18f, 0.34f, 0f, 0.22f, 0.04f, 0.16f, 0f, -buzz, 0f, 0.88f, 0.94f, 0.98f, false)
+                    drawBox(c.x, c.y, c.z, yawDeg, 0f, 0.20f, 0.28f, 0.05f, 0.05f, 0.09f, 0f, 0f, 0f, 0.20f, 0.18f, 0.16f, f)
                 }
                 CreatureSpecies.VILLAGER, CreatureSpecies.TRADER -> {
                     val isTrader = c.species == CreatureSpecies.TRADER

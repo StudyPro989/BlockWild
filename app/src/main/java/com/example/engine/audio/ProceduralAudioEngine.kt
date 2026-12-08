@@ -25,7 +25,15 @@ enum class SoundEffect {
     PORTAL_WARP,
     BOSS_ROAR,
     THUNDER,
-    EAT_FOOD
+    EAT_FOOD,
+    GUN_PISTOL,
+    GUN_RIFLE,
+    GUN_SHOTGUN,
+    GUN_ENERGY,
+    GUN_FLAMER,
+    EXPLOSION,
+    ANIMAL_CHIRP,
+    ANIMAL_GROWL
 }
 
 /**
@@ -120,6 +128,58 @@ object SoundSynth {
                 val crunch = (rng.nextFloat() * 2f - 1f) * 0.60f
                 val chew = sin(2f * PI.toFloat() * 210f * t) * 0.35f
                 (crunch + chew) * env * 0.68f
+            }
+            SoundEffect.GUN_PISTOL -> generateSamples(0.15f) { t, progress ->
+                val env = exp(-progress * 14f)
+                val crack = (rng.nextFloat() * 2f - 1f) * 0.78f * exp(-progress * 6f)
+                val punch = sin(2f * PI.toFloat() * (310f - 220f * progress) * t) * 0.68f
+                (crack + punch) * env * 0.90f
+            }
+            SoundEffect.GUN_RIFLE -> generateSamples(0.18f) { t, progress ->
+                val env = exp(-progress * 11f)
+                val snap = (rng.nextFloat() * 2f - 1f) * 0.75f * exp(-progress * 5f)
+                val body = sin(2f * PI.toFloat() * (240f - 170f * progress) * t) * 0.70f +
+                    sin(2f * PI.toFloat() * (520f - 310f * progress) * t) * 0.25f
+                (snap + body) * env * 0.90f
+            }
+            SoundEffect.GUN_SHOTGUN -> generateSamples(0.28f) { t, progress ->
+                val env = exp(-progress * 7.5f)
+                val blast = (rng.nextFloat() * 2f - 1f) * 0.85f
+                val boom = sin(2f * PI.toFloat() * (145f - 95f * progress) * t) * 0.75f
+                (blast + boom) * env * 0.95f
+            }
+            SoundEffect.GUN_ENERGY -> generateSamples(0.22f) { t, progress ->
+                val env = exp(-progress * 8f)
+                val freq = 960f - 680f * progress
+                val zap = sin(2f * PI.toFloat() * freq * t) * 0.68f +
+                    sin(2f * PI.toFloat() * freq * 1.5f * t) * 0.32f
+                val fizz = (rng.nextFloat() * 2f - 1f) * 0.14f
+                (zap + fizz) * env * 0.82f
+            }
+            SoundEffect.GUN_FLAMER -> generateSamples(0.16f) { t, progress ->
+                val env = sin(PI.toFloat() * progress.coerceAtMost(0.95f)) * exp(-progress * 2.5f)
+                val roar = (rng.nextFloat() * 2f - 1f) * 0.78f
+                val whoosh = sin(2f * PI.toFloat() * (140f + 90f * progress) * t) * 0.30f
+                (roar + whoosh) * env * 0.82f
+            }
+            SoundEffect.EXPLOSION -> generateSamples(0.55f) { t, progress ->
+                val env = exp(-progress * 4.2f)
+                val sub = sin(2f * PI.toFloat() * (85f - 48f * progress) * t) * 0.78f
+                val debris = (rng.nextFloat() * 2f - 1f) * (if (progress < 0.22f) 0.90f else 0.50f)
+                (sub + debris) * env * 0.95f
+            }
+            SoundEffect.ANIMAL_CHIRP -> generateSamples(0.16f) { t, progress ->
+                val env = sin(PI.toFloat() * progress) * exp(-progress * 3.5f)
+                val pitch = 680f + sin(progress * PI.toFloat() * 2f) * 260f
+                val chirp = sin(2f * PI.toFloat() * pitch * t) * 0.65f +
+                    sin(2f * PI.toFloat() * pitch * 2f * t) * 0.22f
+                chirp * env * 0.65f
+            }
+            SoundEffect.ANIMAL_GROWL -> generateSamples(0.28f) { t, progress ->
+                val env = sin(PI.toFloat() * progress.coerceAtMost(0.95f)) * exp(-progress * 2.2f)
+                val base = sin(2f * PI.toFloat() * (115f - 40f * progress) * t) * 0.62f
+                val rasp = (rng.nextFloat() * 2f - 1f) * 0.34f
+                (base + rasp) * env * 0.80f
             }
         }
     }

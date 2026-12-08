@@ -2,12 +2,16 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.ChunkDeltaStorage
 import com.example.data.local.SavedDimensionState
@@ -23,6 +27,8 @@ import com.example.engine.world.ChunkCoord
 import com.example.engine.world.ChunkData
 import com.example.engine.world.WorldDimension
 import com.example.ui.components.MinecraftCraftingInventoryModal
+import com.example.ui.components.MinecraftCreativeInventoryModal
+import com.example.ui.screens.LanMultiplayerScreen
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.theme.BlockWildTheme
 import org.junit.Assert.assertEquals
@@ -227,14 +233,14 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `about screen lists phase 6 audio and weather as implemented`() {
+    fun `about screen lists phase 7 same-wifi multiplayer as implemented`() {
         composeTestRule.setContent {
             BlockWildTheme {
                 com.example.ui.screens.AboutScreen(onBack = {})
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("PHASES 1 – 6 — IMPLEMENTED").assertIsDisplayed()
+        composeTestRule.onNodeWithText("PHASES 1 – 7 — IMPLEMENTED").assertIsDisplayed()
     }
 
     @Test
@@ -257,6 +263,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("music_volume_slider").assertIsDisplayed()
     }
 
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     @Test
     fun `every weapon and combat relic renders its dedicated pixel-art image icon`() {
         val weapons = ItemType.entries.filter {
@@ -266,7 +273,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.setContent {
             BlockWildTheme {
-                androidx.compose.foundation.layout.Row {
+                androidx.compose.foundation.layout.FlowRow {
                     for (weapon in weapons) {
                         com.example.ui.components.ItemIdIcon(itemId = weapon.id)
                     }
@@ -342,5 +349,327 @@ class ExampleRobolectricTest {
         assertTrue(breaking)
         assertEquals(1, primaryTaps)
         motion.recycle()
+    }
+
+    @Test
+    fun `lan multiplayer screen blocks host and join controls when off wifi and enables them on same wifi`() {
+        composeTestRule.setContent {
+            BlockWildTheme {
+                LanMultiplayerScreen(
+                    uiState = com.example.engine.multiplayer.LanSessionUiState(
+                        wifiStatus = com.example.engine.multiplayer.WifiStatusSnapshot(
+                            isConnectedToWifi = false,
+                            statusMessage = "Same-Wi-Fi multiplayer requires an active Wi-Fi connection (cellular/mobile data is blocked)."
+                        )
+                    ),
+                    savedWorlds = emptyList(),
+                    initialPlayerName = "Explorer",
+                    isConnecting = false,
+                    onRefreshWifi = {},
+                    onStartScan = {},
+                    onStopScan = {},
+                    onHostWorld = { _, _ -> },
+                    onJoinHost = { _, _, _ -> },
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wifi_status_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("host_lan_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("manual_join_button").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `lan multiplayer screen lists same-wifi discovered host and joins on click`() {
+        var joinedIp: String? = null
+        val host = com.example.engine.multiplayer.DiscoveredLanHost(
+            hostId = "host99",
+            hostIp = "192.168.1.44",
+            tcpPort = 31747,
+            hostName = "RangerHost",
+            worldName = "Sunpeak Valley",
+            seed = 555L,
+            gameMode = com.example.engine.player.GameMode.SURVIVAL,
+            difficulty = com.example.engine.player.Difficulty.STANDARD,
+            dimensionOrdinal = 0,
+            playerCount = 1,
+            maxPlayers = 6,
+            lastSeenAtMs = System.currentTimeMillis()
+        )
+        composeTestRule.setContent {
+            BlockWildTheme {
+                LanMultiplayerScreen(
+                    uiState = com.example.engine.multiplayer.LanSessionUiState(
+                        wifiStatus = com.example.engine.multiplayer.WifiStatusSnapshot(
+                            isConnectedToWifi = true,
+                            localIpv4 = "192.168.1.25",
+                            prefixLength = 24,
+                            statusMessage = "Wi-Fi Ready • 192.168.1.25/24"
+                        ),
+                        discoveredHosts = listOf(host),
+                        isScanning = true
+                    ),
+                    savedWorlds = emptyList(),
+                    initialPlayerName = "Scout",
+                    isConnecting = false,
+                    onRefreshWifi = {},
+                    onStartScan = {},
+                    onStopScan = {},
+                    onHostWorld = { _, _ -> },
+                    onJoinHost = { ip, _, _ -> joinedIp = ip },
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("host_lan_button").assertIsEnabled()
+        composeTestRule.onNodeWithTag("lan_host_card_host99").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("join_host_host99").performClick()
+        assertEquals("192.168.1.44", joinedIp)
+    }
+
+    @Test
+    fun `lan multiplayer session rejects host and join attempts without active wifi`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val session = com.example.engine.multiplayer.LanMultiplayerSession(context)
+        try {
+            val hostStarted = session.startHosting(
+                metaProvider = {
+                    com.example.engine.multiplayer.LanMultiplayerSession.HostWorldMeta(
+                        hostName = "Tester",
+                        worldName = "LocalTest",
+                        seed = 1L,
+                        gameMode = com.example.engine.player.GameMode.SURVIVAL,
+                        difficulty = com.example.engine.player.Difficulty.STANDARD,
+                        dimensionOrdinal = 0
+                    )
+                },
+                initialDeltasExporter = { emptyMap() },
+                onBlockEdit = { _, _, _, _ -> }
+            )
+            assertEquals(false, hostStarted)
+            assertTrue(session.uiState.value.errorMessage != null)
+
+            val joinResult = kotlinx.coroutines.runBlocking {
+                session.joinLanHost("192.168.1.50", 31747, "Guest", PlayerSkin.RANGER.id) { _, _, _, _ -> }
+            }
+            assertTrue(joinResult.isFailure)
+            assertEquals(com.example.engine.multiplayer.MultiplayerRole.OFFLINE, session.uiState.value.role)
+        } finally {
+            session.release()
+        }
+    }
+
+    @Test
+    fun `firearms recipe book category and creative guns tab display all gun types`() {
+        val inventory = PlayerInventory()
+        composeTestRule.setContent {
+            BlockWildTheme {
+                MinecraftCraftingInventoryModal(
+                    isWorkbench = true,
+                    openRecipeBookInitially = true,
+                    inventory = inventory,
+                    inventorySnapshot = inventory.snapshot(),
+                    selectedHotbarSlot = 0,
+                    health = 20,
+                    hunger = 20,
+                    selectedSkin = PlayerSkin.RANGER,
+                    onSelectHotbarSlot = {},
+                    onInventoryMutated = {},
+                    onOpenSkinWardrobe = {},
+                    onClose = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Firearms").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("recipe_book_item_gunpowder").assertExists()
+        composeTestRule.onNodeWithTag("recipe_book_list")
+            .performScrollToNode(hasTestTag("recipe_book_item_flintlock_pistol"))
+        composeTestRule.onNodeWithTag("recipe_book_item_flintlock_pistol").assertExists()
+        composeTestRule.onNodeWithTag("recipe_book_list")
+            .performScrollToNode(hasTestTag("recipe_book_item_rocket_launcher"))
+        composeTestRule.onNodeWithTag("recipe_book_item_rocket_launcher").assertExists()
+    }
+
+    @Test
+    fun `creative guns and ammo tab displays firearms catalog`() {
+        val inventory = PlayerInventory()
+        composeTestRule.setContent {
+            BlockWildTheme {
+                MinecraftCreativeInventoryModal(
+                    slots = inventory.snapshot(),
+                    selectedHotbarSlot = 0,
+                    onSwapSlots = { _, _ -> },
+                    onAssignCreativeItemId = { _, _ -> },
+                    onClearSlot = {},
+                    onSelectHotbarSlot = {},
+                    onClose = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Guns & Ammo").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("creative_item_${ItemType.GUNPOWDER.id}").assertExists()
+        composeTestRule.onNodeWithTag("creative_item_${ItemType.FLINTLOCK_PISTOL.id}").assertExists()
+        composeTestRule.onNodeWithTag("creative_item_${ItemType.ASSAULT_RIFLE.id}").assertExists()
+    }
+
+    @Test
+    fun `wildlife drop items render icons and appear in survival crafting recipe book`() {
+        val inventory = PlayerInventory()
+        composeTestRule.setContent {
+            BlockWildTheme {
+                MinecraftCraftingInventoryModal(
+                    isWorkbench = false,
+                    openRecipeBookInitially = true,
+                    inventory = inventory,
+                    inventorySnapshot = inventory.snapshot(),
+                    selectedHotbarSlot = 0,
+                    health = 20,
+                    hunger = 20,
+                    selectedSkin = PlayerSkin.RANGER,
+                    onSelectHotbarSlot = {},
+                    onInventoryMutated = {},
+                    onOpenSkinWardrobe = {},
+                    onClose = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("recipe_book_list")
+            .performScrollToNode(hasTestTag("recipe_book_item_honey_ration"))
+        composeTestRule.onNodeWithTag("recipe_book_item_honey_ration").assertExists()
+        composeTestRule.onNodeWithTag("recipe_book_list")
+            .performScrollToNode(hasTestTag("recipe_book_item_fleece_campfire"))
+        composeTestRule.onNodeWithTag("recipe_book_item_fleece_campfire").assertExists()
+    }
+
+    private fun makeWorldEntity(
+        worldId: String,
+        name: String,
+        seed: Long,
+        gameMode: String = "SURVIVAL",
+        difficulty: String = "STANDARD",
+        lastPlayedAt: Long = 1000L
+    ) = com.example.data.local.WorldEntity(
+        worldId = worldId,
+        name = name,
+        seed = seed,
+        gameMode = gameMode,
+        difficulty = difficulty,
+        playerX = 8f,
+        playerY = 66f,
+        playerZ = 8f,
+        yawRad = 0f,
+        pitchRad = 0f,
+        timeOfDay = 0.25f,
+        health = 20,
+        hunger = 20,
+        selectedSlot = 0,
+        inventoryJson = "{}",
+        createdAt = 500L,
+        lastPlayedAt = lastPlayedAt
+    )
+
+    @Test
+    fun `lan multiplayer screen lets player choose among multiple made worlds to host`() {
+        val lanCopy = makeWorldEntity(
+            worldId = "world_lan_copy",
+            name = "LAN: Friend Base",
+            seed = 111L,
+            lastPlayedAt = 3000L
+        )
+        val worldAlpha = makeWorldEntity(
+            worldId = "world_alpha",
+            name = "Pine Haven",
+            seed = 222L,
+            lastPlayedAt = 2000L
+        )
+        val worldBeta = makeWorldEntity(
+            worldId = "world_beta",
+            name = "Desert Keep",
+            seed = 333L,
+            gameMode = "CREATIVE",
+            difficulty = "PEACEFUL",
+            lastPlayedAt = 1000L
+        )
+        var hostedWorldId: String? = null
+        var selectedCallbackId: String? = null
+        var createWorldClicked = false
+
+        composeTestRule.setContent {
+            BlockWildTheme {
+                LanMultiplayerScreen(
+                    uiState = com.example.engine.multiplayer.LanSessionUiState(
+                        wifiStatus = com.example.engine.multiplayer.WifiStatusSnapshot(
+                            isConnectedToWifi = true,
+                            localIpv4 = "192.168.1.30",
+                            prefixLength = 24,
+                            statusMessage = "Same Wi-Fi Ready"
+                        )
+                    ),
+                    savedWorlds = listOf(lanCopy, worldAlpha, worldBeta),
+                    selectedWorldId = null,
+                    initialPlayerName = "Builder",
+                    isConnecting = false,
+                    onRefreshWifi = {},
+                    onStartScan = {},
+                    onStopScan = {},
+                    onSelectWorld = { selectedCallbackId = it },
+                    onCreateWorld = { createWorldClicked = true },
+                    onHostWorld = { worldId, _ -> hostedWorldId = worldId },
+                    onJoinHost = { _, _, _ -> },
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        // Player's own made world is prioritized over LAN guest copies by default
+        composeTestRule.onNodeWithTag("host_lan_button").performScrollTo()
+        composeTestRule.onNodeWithText("Host \"Pine Haven\" on Wi-Fi").assertIsDisplayed()
+
+        // Switch selection to Desert Keep and host it
+        composeTestRule.onNodeWithTag("host_world_option_world_beta").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("world_beta", selectedCallbackId)
+        composeTestRule.onNodeWithTag("host_lan_button").performScrollTo()
+        composeTestRule.onNodeWithText("Host \"Desert Keep\" on Wi-Fi").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("host_lan_button").performClick()
+        assertEquals("world_beta", hostedWorldId)
+
+        // Verify "+ New World" shortcut from Multiplayer
+        composeTestRule.onNodeWithTag("host_create_world_button").performScrollTo().performClick()
+        assertTrue(createWorldClicked)
+    }
+
+    @Test
+    fun `my worlds screen host shortcut dispatches chosen world id`() {
+        val world = makeWorldEntity(
+            worldId = "world_custom_99",
+            name = "My Redstone Fort",
+            seed = 999L,
+            lastPlayedAt = 5000L
+        )
+        var hostedId: String? = null
+        composeTestRule.setContent {
+            BlockWildTheme {
+                com.example.ui.screens.MyWorldsScreen(
+                    worlds = listOf(world),
+                    onBack = {},
+                    onCreateWorld = {},
+                    onPlayWorld = {},
+                    onHostWorld = { hostedId = it },
+                    onRenameWorld = { _, _ -> },
+                    onDeleteWorld = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("host_world_world_custom_99").assertIsDisplayed().performClick()
+        assertEquals("world_custom_99", hostedId)
     }
 }

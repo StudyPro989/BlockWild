@@ -208,6 +208,22 @@ fun ItemIdIcon(
                         drawPath(meat, outline, style = Stroke(width = w * 0.055f))
                         drawCircle(Color(0xFFEDE6D6), radius = w * 0.09f, center = Offset(w * 0.64f, h * 0.48f))
                     }
+                    ItemType.HONEYCOMB -> {
+                        val hex = Path().apply {
+                            moveTo(w * 0.50f, h * 0.14f)
+                            lineTo(w * 0.82f, h * 0.34f)
+                            lineTo(w * 0.82f, h * 0.68f)
+                            lineTo(w * 0.50f, h * 0.86f)
+                            lineTo(w * 0.18f, h * 0.68f)
+                            lineTo(w * 0.18f, h * 0.34f)
+                            close()
+                        }
+                        drawPath(hex, color)
+                        drawPath(hex, outline, style = Stroke(width = w * 0.055f, join = StrokeJoin.Miter))
+                        drawCircle(shade, radius = w * 0.09f, center = Offset(w * 0.40f, h * 0.42f))
+                        drawCircle(shade, radius = w * 0.09f, center = Offset(w * 0.60f, h * 0.42f))
+                        drawCircle(highlight, radius = w * 0.09f, center = Offset(w * 0.50f, h * 0.60f))
+                    }
                     else -> {
                         drawCircle(outline, radius = w * 0.35f, center = Offset(w * 0.5f, h * 0.55f))
                         drawCircle(color, radius = w * 0.30f, center = Offset(w * 0.5f, h * 0.55f))
@@ -218,7 +234,100 @@ fun ItemIdIcon(
                 }
             }
             else -> {
-                if (item == ItemType.STICK) {
+                if (item == ItemType.GUNPOWDER) {
+                    val mound = Path().apply {
+                        moveTo(w * 0.16f, h * 0.78f)
+                        lineTo(w * 0.36f, h * 0.34f)
+                        lineTo(w * 0.56f, h * 0.28f)
+                        lineTo(w * 0.84f, h * 0.78f)
+                        close()
+                    }
+                    drawPath(mound, color)
+                    drawPath(mound, outline, style = Stroke(width = w * 0.055f, join = StrokeJoin.Miter))
+                    drawCircle(Color(0xFF8C9296), radius = w * 0.05f, center = Offset(w * 0.44f, h * 0.52f))
+                    drawCircle(Color(0xFF282A2C), radius = w * 0.05f, center = Offset(w * 0.58f, h * 0.62f))
+                    drawCircle(Color(0xFF9EA4A8), radius = w * 0.04f, center = Offset(w * 0.66f, h * 0.68f))
+                } else if (item == ItemType.BULLET_AMMO) {
+                    for (offsetX in floatArrayOf(0.24f, 0.46f, 0.68f)) {
+                        drawRect(Color(0xFFD9B24C), topLeft = Offset(w * offsetX, h * 0.40f), size = Size(w * 0.13f, h * 0.42f))
+                        drawRect(Color(0xFFC77346), topLeft = Offset(w * offsetX + w * 0.01f, h * 0.20f), size = Size(w * 0.11f, h * 0.20f))
+                        drawRect(outline, topLeft = Offset(w * offsetX, h * 0.20f), size = Size(w * 0.13f, h * 0.62f), style = Stroke(width = w * 0.035f))
+                    }
+                } else if (item == ItemType.SHOTGUN_SHELLS) {
+                    for (offsetX in floatArrayOf(0.24f, 0.54f)) {
+                        drawRect(Color(0xFFD1453B), topLeft = Offset(w * offsetX, h * 0.20f), size = Size(w * 0.22f, h * 0.44f))
+                        drawRect(Color(0xFFE3B644), topLeft = Offset(w * offsetX, h * 0.64f), size = Size(w * 0.22f, h * 0.18f))
+                        drawRect(outline, topLeft = Offset(w * offsetX, h * 0.20f), size = Size(w * 0.22f, h * 0.62f), style = Stroke(width = w * 0.04f))
+                    }
+                } else if (item == ItemType.EXPLOSIVE_SHELLS) {
+                    val rocket = Path().apply {
+                        moveTo(w * 0.50f, h * 0.12f)
+                        lineTo(w * 0.66f, h * 0.34f)
+                        lineTo(w * 0.66f, h * 0.74f)
+                        lineTo(w * 0.78f, h * 0.86f)
+                        lineTo(w * 0.22f, h * 0.86f)
+                        lineTo(w * 0.34f, h * 0.74f)
+                        lineTo(w * 0.34f, h * 0.34f)
+                        close()
+                    }
+                    drawPath(rocket, Color(0xFF6B7278))
+                    drawPath(
+                        Path().apply {
+                            moveTo(w * 0.50f, h * 0.12f)
+                            lineTo(w * 0.66f, h * 0.34f)
+                            lineTo(w * 0.34f, h * 0.34f)
+                            close()
+                        },
+                        Color(0xFFE87828)
+                    )
+                    drawPath(rocket, outline, style = Stroke(width = w * 0.05f, join = StrokeJoin.Miter))
+                } else if (item == ItemType.ENERGY_CELLS) {
+                    drawRect(Color(0xFF2B3540), topLeft = Offset(w * 0.26f, h * 0.18f), size = Size(w * 0.48f, h * 0.66f))
+                    drawRect(Color(0xFF56E8E2), topLeft = Offset(w * 0.33f, h * 0.30f), size = Size(w * 0.34f, h * 0.42f))
+                    drawRect(Color(0xFFD0FFFD), topLeft = Offset(w * 0.38f, h * 0.36f), size = Size(w * 0.12f, h * 0.30f))
+                    drawRect(outline, topLeft = Offset(w * 0.26f, h * 0.18f), size = Size(w * 0.48f, h * 0.66f), style = Stroke(width = w * 0.05f))
+                } else if (item == ItemType.WOOL_TUFT) {
+                    drawCircle(Color(0xFFDAD5CD), radius = w * 0.24f, center = Offset(w * 0.36f, h * 0.54f))
+                    drawCircle(Color(0xFFDAD5CD), radius = w * 0.24f, center = Offset(w * 0.64f, h * 0.54f))
+                    drawCircle(Color(0xFFEFECE6), radius = w * 0.27f, center = Offset(w * 0.50f, h * 0.42f))
+                    drawCircle(Color(0xFFFFFFFF), radius = w * 0.16f, center = Offset(w * 0.48f, h * 0.38f))
+                    drawCircle(outline, radius = w * 0.33f, center = Offset(w * 0.50f, h * 0.50f), style = Stroke(width = w * 0.045f))
+                } else if (item == ItemType.ANIMAL_HIDE) {
+                    val pelt = Path().apply {
+                        moveTo(w * 0.24f, h * 0.18f)
+                        lineTo(w * 0.42f, h * 0.26f)
+                        lineTo(w * 0.58f, h * 0.26f)
+                        lineTo(w * 0.76f, h * 0.18f)
+                        lineTo(w * 0.84f, h * 0.42f)
+                        lineTo(w * 0.72f, h * 0.58f)
+                        lineTo(w * 0.78f, h * 0.82f)
+                        lineTo(w * 0.50f, h * 0.74f)
+                        lineTo(w * 0.22f, h * 0.82f)
+                        lineTo(w * 0.28f, h * 0.58f)
+                        lineTo(w * 0.16f, h * 0.42f)
+                        close()
+                    }
+                    drawPath(pelt, color)
+                    drawPath(pelt, outline, style = Stroke(width = w * 0.055f, join = StrokeJoin.Miter))
+                    drawLine(highlight, Offset(w * 0.36f, h * 0.38f), Offset(w * 0.62f, h * 0.62f), strokeWidth = w * 0.045f)
+                } else if (item == ItemType.FEATHER) {
+                    drawLine(outline, Offset(w * 0.20f, h * 0.82f), Offset(w * 0.78f, h * 0.18f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+                    val plume = Path().apply {
+                        moveTo(w * 0.34f, h * 0.66f)
+                        lineTo(w * 0.40f, h * 0.34f)
+                        lineTo(w * 0.80f, h * 0.16f)
+                        lineTo(w * 0.70f, h * 0.54f)
+                        close()
+                    }
+                    drawPath(plume, color)
+                    drawPath(plume, outline, style = Stroke(width = w * 0.045f, join = StrokeJoin.Miter))
+                    drawLine(Color(0xFFC2CCD4), Offset(w * 0.22f, h * 0.80f), Offset(w * 0.76f, h * 0.20f), strokeWidth = w * 0.06f)
+                } else if (item == ItemType.SLIME_GEL) {
+                    drawCircle(color.copy(alpha = 0.85f), radius = w * 0.32f, center = Offset(w * 0.50f, h * 0.56f))
+                    drawCircle(outline, radius = w * 0.32f, center = Offset(w * 0.50f, h * 0.56f), style = Stroke(width = w * 0.05f))
+                    drawCircle(Color(0xFF9DF08A), radius = w * 0.16f, center = Offset(w * 0.48f, h * 0.52f))
+                    drawCircle(Color(0xFFD6FFD0), radius = w * 0.07f, center = Offset(w * 0.40f, h * 0.42f))
+                } else if (item == ItemType.STICK) {
                     drawLine(outline, Offset(w * 0.20f, h * 0.82f), Offset(w * 0.80f, h * 0.20f), strokeWidth = w * 0.22f, cap = StrokeCap.Square)
                     drawLine(color, Offset(w * 0.20f, h * 0.82f), Offset(w * 0.80f, h * 0.20f), strokeWidth = w * 0.14f, cap = StrokeCap.Square)
                     drawLine(highlight, Offset(w * 0.24f, h * 0.78f), Offset(w * 0.74f, h * 0.26f), strokeWidth = w * 0.045f)

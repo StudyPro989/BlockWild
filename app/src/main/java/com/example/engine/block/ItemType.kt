@@ -207,7 +207,131 @@ enum class ItemType(
         maxStack = 1,
         maxDurability = 720,
         attackDamage = 18
-    );
+    ),
+
+    // Gunpowder & Ammunition (141..145)
+    GUNPOWDER(141, "Blasting Powder", ItemKind.MATERIAL, 0xFF474B4EL, fuelSeconds = 12f),
+    BULLET_AMMO(142, "Brass Cartridges", ItemKind.MATERIAL, 0xFFD9B24CL),
+    SHOTGUN_SHELLS(143, "Buckshot Shells", ItemKind.MATERIAL, 0xFFD1453BL),
+    EXPLOSIVE_SHELLS(144, "Blast Rockets", ItemKind.MATERIAL, 0xFFE87828L),
+    ENERGY_CELLS(145, "Plasma Cells", ItemKind.MATERIAL, 0xFF56E8E2L),
+
+    // Firearms Arsenal (146..157)
+    FLINTLOCK_PISTOL(
+        id = 146,
+        displayName = "Flintlock Pistol",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF9C7649L,
+        maxStack = 1,
+        maxDurability = 180,
+        attackDamage = 5
+    ),
+    REVOLVER(
+        id = 147,
+        displayName = "Revolver",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFFB8ACA0L,
+        maxStack = 1,
+        maxDurability = 260,
+        attackDamage = 6
+    ),
+    SHOTGUN(
+        id = 148,
+        displayName = "Shotgun",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF8C5332L,
+        maxStack = 1,
+        maxDurability = 280,
+        attackDamage = 6
+    ),
+    SMG(
+        id = 149,
+        displayName = "Rapid SMG",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF5C6368L,
+        maxStack = 1,
+        maxDurability = 340,
+        attackDamage = 5
+    ),
+    ASSAULT_RIFLE(
+        id = 150,
+        displayName = "Assault Rifle",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF495257L,
+        maxStack = 1,
+        maxDurability = 420,
+        attackDamage = 6
+    ),
+    SNIPER_RIFLE(
+        id = 151,
+        displayName = "Sniper Rifle",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF3E4D3CL,
+        maxStack = 1,
+        maxDurability = 320,
+        attackDamage = 7
+    ),
+    LMG(
+        id = 152,
+        displayName = "Heavy LMG",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF50574EL,
+        maxStack = 1,
+        maxDurability = 520,
+        attackDamage = 7
+    ),
+    GRENADE_LAUNCHER(
+        id = 153,
+        displayName = "Grenade Launcher",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF5D6658L,
+        maxStack = 1,
+        maxDurability = 300,
+        attackDamage = 6
+    ),
+    ROCKET_LAUNCHER(
+        id = 154,
+        displayName = "Rocket Launcher",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF45593EL,
+        maxStack = 1,
+        maxDurability = 340,
+        attackDamage = 7
+    ),
+    FLAMETHROWER(
+        id = 155,
+        displayName = "Flamethrower",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFFF06A28L,
+        maxStack = 1,
+        maxDurability = 380,
+        attackDamage = 6
+    ),
+    PLASMA_RIFLE(
+        id = 156,
+        displayName = "Plasma Rifle",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFF44D6DCL,
+        maxStack = 1,
+        maxDurability = 460,
+        attackDamage = 8
+    ),
+    LASER_RAYGUN(
+        id = 157,
+        displayName = "Laser Raygun",
+        kind = ItemKind.WEAPON,
+        swatchColor = 0xFFC85CFFL,
+        maxStack = 1,
+        maxDurability = 600,
+        attackDamage = 9
+    ),
+
+    // Wildlife Drops & Provisions (158..162)
+    WOOL_TUFT(158, "Warm Fleece", ItemKind.MATERIAL, 0xFFEFECE6L, fuelSeconds = 4f),
+    ANIMAL_HIDE(159, "Tanned Pelt", ItemKind.MATERIAL, 0xFF8C5A34L),
+    FEATHER(160, "Plume Feather", ItemKind.MATERIAL, 0xFFE8EEF2L),
+    SLIME_GEL(161, "Fen Gel", ItemKind.MATERIAL, 0xFF66C958L),
+    HONEYCOMB(162, "Wild Honeycomb", ItemKind.FOOD, 0xFFF2B632L, hungerRestore = 4, healthRestore = 3);
 
     companion object {
         private val byId = entries.associateBy { it.id }

@@ -8,6 +8,10 @@
     <string name="menu_my_worlds">My Worlds</string>
     <string name="menu_settings">Settings</string>
     <string name="menu_about">About &amp; Roadmap</string>
+    <string name="menu_multiplayer">LAN Wi-Fi Co-op</string>
+    <string name="multiplayer_title">Same-Wi-Fi LAN Multiplayer</string>
+    <string name="multiplayer_refresh_wifi">Refresh Wi-Fi</string>
+    <string name="multiplayer_player_name_label">Player Callsign</string>
     <string name="create_world_title">Create New World</string>
     <string name="world_name_label">World Name</string>
     <string name="world_name_placeholder">Mossvale Frontier</string>

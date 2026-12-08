@@ -592,7 +592,9 @@ private fun RecipeBookPanel(
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("recipe_book_list")
             ) {
                 items(recipes, key = { it.id }) { recipe ->
                     val canCraft = RecipeDatabase.canCraft(recipe, inventory)

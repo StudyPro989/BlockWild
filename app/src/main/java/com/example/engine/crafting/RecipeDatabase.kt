@@ -8,6 +8,7 @@ import com.example.engine.player.PlayerInventory
 enum class RecipeCategory(val label: String) {
     ESSENTIALS("Essentials"),
     TOOLS("Tools & Gear"),
+    FIREARMS("Firearms"),
     STATIONS("Stations"),
     BUILDING("Building"),
     FOOD("Provisions")
@@ -676,6 +677,421 @@ object RecipeDatabase {
                 'V' to ItemType.VOID_SHARD.id,
                 'C' to ItemType.VOID_CROWN.id,
                 'S' to ItemType.STICK.id
+            )
+        ),
+
+        // Gunpowder, Ammunition & Complete Firearms Arsenal
+        CraftingRecipe(
+            id = "gunpowder",
+            outputItemId = ItemType.GUNPOWDER.id,
+            outputCount = 4,
+            ingredients = listOf(
+                Ingredient(ItemType.COAL.id, 1),
+                Ingredient(BlockType.SAND.id.toInt(), 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FIREARMS
+        ),
+        CraftingRecipe(
+            id = "bullet_ammo",
+            outputItemId = ItemType.BULLET_AMMO.id,
+            outputCount = 12,
+            ingredients = listOf(
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 1),
+                Ingredient(ItemType.GUNPOWDER.id, 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("CI", "G "),
+            keys = mapOf(
+                'C' to ItemType.COPPER_INGOT.id,
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'G' to ItemType.GUNPOWDER.id
+            )
+        ),
+        CraftingRecipe(
+            id = "shotgun_shells",
+            outputItemId = ItemType.SHOTGUN_SHELLS.id,
+            outputCount = 8,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 1),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(ItemType.GUNPOWDER.id, 2)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("IG", "CG"),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'G' to ItemType.GUNPOWDER.id
+            )
+        ),
+        CraftingRecipe(
+            id = "explosive_shells",
+            outputItemId = ItemType.EXPLOSIVE_SHELLS.id,
+            outputCount = 4,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 2),
+                Ingredient(ItemType.GUNPOWDER.id, 2),
+                Ingredient(ItemType.COAL.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf(" I ", "GCG", " I "),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'G' to ItemType.GUNPOWDER.id,
+                'C' to ItemType.COAL.id
+            )
+        ),
+        CraftingRecipe(
+            id = "energy_cells",
+            outputItemId = ItemType.ENERGY_CELLS.id,
+            outputCount = 8,
+            ingredients = listOf(
+                Ingredient(ItemType.AMBER_SHARD.id, 2),
+                Ingredient(ItemType.COPPER_INGOT.id, 2),
+                Ingredient(ItemType.CRYSTAL_SHARD.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf(" A ", "CRC", " A "),
+            keys = mapOf(
+                'A' to ItemType.AMBER_SHARD.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'R' to ItemType.CRYSTAL_SHARD.id
+            )
+        ),
+        CraftingRecipe(
+            id = "flintlock_pistol",
+            outputItemId = ItemType.FLINTLOCK_PISTOL.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 2),
+                Ingredient(BlockType.PLANKS.id.toInt(), 1),
+                Ingredient(ItemType.COAL.id, 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("II", "PC"),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'P' to BlockType.PLANKS.id.toInt(),
+                'C' to ItemType.COAL.id
+            )
+        ),
+        CraftingRecipe(
+            id = "revolver",
+            outputItemId = ItemType.REVOLVER.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 3),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(ItemType.GOLD_INGOT.id, 1),
+                Ingredient(BlockType.PLANKS.id.toInt(), 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("III", "CG ", " P "),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'G' to ItemType.GOLD_INGOT.id,
+                'P' to BlockType.PLANKS.id.toInt()
+            )
+        ),
+        CraftingRecipe(
+            id = "shotgun",
+            outputItemId = ItemType.SHOTGUN.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 3),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(BlockType.PLANKS.id.toInt(), 2)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("III", "C P", " P "),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'P' to BlockType.PLANKS.id.toInt()
+            )
+        ),
+        CraftingRecipe(
+            id = "smg",
+            outputItemId = ItemType.SMG.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 4),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("III", "IC ", " S "),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "assault_rifle",
+            outputItemId = ItemType.ASSAULT_RIFLE.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 4),
+                Ingredient(ItemType.GOLD_INGOT.id, 1),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(BlockType.PLANKS.id.toInt(), 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("III", "IGC", "P S"),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'G' to ItemType.GOLD_INGOT.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'P' to BlockType.PLANKS.id.toInt(),
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "sniper_rifle",
+            outputItemId = ItemType.SNIPER_RIFLE.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.CRYSTAL_SHARD.id, 1),
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 3),
+                Ingredient(BlockType.PLANKS.id.toInt(), 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf(" R ", "III", "P S"),
+            keys = mapOf(
+                'R' to ItemType.CRYSTAL_SHARD.id,
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'P' to BlockType.PLANKS.id.toInt(),
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "lmg",
+            outputItemId = ItemType.LMG.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 6),
+                Ingredient(ItemType.STICK.id, 2),
+                Ingredient(ItemType.COPPER_INGOT.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("III", "III", "SCS"),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'S' to ItemType.STICK.id,
+                'C' to ItemType.COPPER_INGOT.id
+            )
+        ),
+        CraftingRecipe(
+            id = "grenade_launcher",
+            outputItemId = ItemType.GRENADE_LAUNCHER.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 4),
+                Ingredient(ItemType.GUNPOWDER.id, 1),
+                Ingredient(BlockType.PLANKS.id.toInt(), 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("II ", "IGI", "P S"),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'G' to ItemType.GUNPOWDER.id,
+                'P' to BlockType.PLANKS.id.toInt(),
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "rocket_launcher",
+            outputItemId = ItemType.ROCKET_LAUNCHER.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 3),
+                Ingredient(ItemType.CINDER_INGOT.id, 2),
+                Ingredient(ItemType.GUNPOWDER.id, 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("III", "XCX", " S "),
+            keys = mapOf(
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'X' to ItemType.CINDER_INGOT.id,
+                'C' to ItemType.GUNPOWDER.id,
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "flamethrower",
+            outputItemId = ItemType.FLAMETHROWER.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.CINDER_INGOT.id, 3),
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 2),
+                Ingredient(ItemType.COAL.id, 1),
+                Ingredient(BlockType.PLANKS.id.toInt(), 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("XXI", "XCI", "P S"),
+            keys = mapOf(
+                'X' to ItemType.CINDER_INGOT.id,
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'C' to ItemType.COAL.id,
+                'P' to BlockType.PLANKS.id.toInt(),
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "plasma_rifle",
+            outputItemId = ItemType.PLASMA_RIFLE.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.CRYSTAL_SHARD.id, 1),
+                Ingredient(ItemType.AMBER_SHARD.id, 2),
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 1),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf(" R ", "AIA", "C S"),
+            keys = mapOf(
+                'R' to ItemType.CRYSTAL_SHARD.id,
+                'A' to ItemType.AMBER_SHARD.id,
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "laser_raygun",
+            outputItemId = ItemType.LASER_RAYGUN.id,
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.VOID_SHARD.id, 1),
+                Ingredient(ItemType.CRYSTAL_SHARD.id, 2),
+                Ingredient(ItemType.IRONSTONE_INGOT.id, 1),
+                Ingredient(ItemType.CINDER_INGOT.id, 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = true,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf(" V ", "RIR", "X S"),
+            keys = mapOf(
+                'V' to ItemType.VOID_SHARD.id,
+                'R' to ItemType.CRYSTAL_SHARD.id,
+                'I' to ItemType.IRONSTONE_INGOT.id,
+                'X' to ItemType.CINDER_INGOT.id,
+                'S' to ItemType.STICK.id
+            )
+        ),
+
+        // Wildlife Drop Recipes
+        CraftingRecipe(
+            id = "honey_ration",
+            outputItemId = ItemType.TRAIL_BREAD.id,
+            outputCount = 3,
+            ingredients = listOf(
+                Ingredient(ItemType.HONEYCOMB.id, 1),
+                Ingredient(ItemType.WILD_BERRIES.id, 2)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FOOD
+        ),
+        CraftingRecipe(
+            id = "gel_lantern",
+            outputItemId = BlockType.LANTERN.id.toInt(),
+            outputCount = 2,
+            ingredients = listOf(
+                Ingredient(ItemType.SLIME_GEL.id, 1),
+                Ingredient(ItemType.STICK.id, 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.ESSENTIALS,
+            pattern = listOf("G", "S"),
+            keys = mapOf(
+                'G' to ItemType.SLIME_GEL.id,
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "fleece_campfire",
+            outputItemId = BlockType.CAMPFIRE.id.toInt(),
+            outputCount = 1,
+            ingredients = listOf(
+                Ingredient(ItemType.WOOL_TUFT.id, 2),
+                Ingredient(ItemType.STICK.id, 2)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.STATIONS,
+            pattern = listOf("WW", "SS"),
+            keys = mapOf(
+                'W' to ItemType.WOOL_TUFT.id,
+                'S' to ItemType.STICK.id
+            )
+        ),
+        CraftingRecipe(
+            id = "pelt_amber_lantern",
+            outputItemId = BlockType.LANTERN.id.toInt(),
+            outputCount = 4,
+            ingredients = listOf(
+                Ingredient(ItemType.ANIMAL_HIDE.id, 1),
+                Ingredient(ItemType.AMBER_SHARD.id, 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.ESSENTIALS,
+            pattern = listOf("HA"),
+            keys = mapOf(
+                'H' to ItemType.ANIMAL_HIDE.id,
+                'A' to ItemType.AMBER_SHARD.id
+            )
+        ),
+        CraftingRecipe(
+            id = "gel_gunpowder",
+            outputItemId = ItemType.GUNPOWDER.id,
+            outputCount = 3,
+            ingredients = listOf(
+                Ingredient(ItemType.SLIME_GEL.id, 1),
+                Ingredient(ItemType.COAL.id, 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FIREARMS
+        ),
+        CraftingRecipe(
+            id = "feathered_buckshot",
+            outputItemId = ItemType.SHOTGUN_SHELLS.id,
+            outputCount = 6,
+            ingredients = listOf(
+                Ingredient(ItemType.FEATHER.id, 1),
+                Ingredient(ItemType.COPPER_INGOT.id, 1),
+                Ingredient(ItemType.GUNPOWDER.id, 1)
+            ),
+            requiresWorkbench = false,
+            category = RecipeCategory.FIREARMS,
+            pattern = listOf("F ", "CG"),
+            keys = mapOf(
+                'F' to ItemType.FEATHER.id,
+                'C' to ItemType.COPPER_INGOT.id,
+                'G' to ItemType.GUNPOWDER.id
             )
         )
     )

@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.engine.block.BlockCategory
 import com.example.engine.block.BlockType
+import com.example.engine.block.GunCatalog
 import com.example.engine.block.ItemType
 import com.example.engine.player.ItemStack
 import com.example.engine.player.PlayerInventory
@@ -68,6 +69,7 @@ private enum class CreativeTab(val label: String) {
     MINERALS("Minerals"),
     BUILDING("Building"),
     SPECIAL("Special"),
+    FIREARMS("Guns & Ammo"),
     GEAR_FOOD("Tools & Food")
 }
 
@@ -94,6 +96,8 @@ fun MinecraftCreativeInventoryModal(
             ItemType.allNonBlockItems.map { it.id }
         allIds.filter { id ->
             val block = BlockType.fromItemId(id)
+            val item = ItemType.fromId(id)
+            val isGunOrAmmo = GunCatalog.isFirearm(item) || GunCatalog.isAmmoOrPowder(item)
             val tabOk = when (activeTab) {
                 CreativeTab.ALL -> true
                 CreativeTab.NATURAL -> block?.category == BlockCategory.NATURAL
@@ -101,7 +105,8 @@ fun MinecraftCreativeInventoryModal(
                 CreativeTab.MINERALS -> block?.category == BlockCategory.MINERALS
                 CreativeTab.BUILDING -> block?.category == BlockCategory.BUILDING
                 CreativeTab.SPECIAL -> block?.category == BlockCategory.SPECIAL
-                CreativeTab.GEAR_FOOD -> block == null
+                CreativeTab.FIREARMS -> isGunOrAmmo
+                CreativeTab.GEAR_FOOD -> block == null && !isGunOrAmmo
             }
             val queryOk = searchQuery.isBlank() ||
                 ItemType.displayNameFor(id).contains(searchQuery.trim(), ignoreCase = true)
